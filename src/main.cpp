@@ -27,13 +27,20 @@ int main(int argc, char *argv[]) {
     }
 
     GpmfParserWrapper gpmf(parser.value(inputOpt).toStdString());
-
+    bool ok;
     if (parser.isSet(csvOpt)) {
-        gpmf.extractToCsv(parser.value(csvOpt).toStdString());
+        ok = gpmf.extractToCsv(parser.value(csvOpt).toStdString());
+        if (!ok) {
+            std::cerr << "Failed to extract telemetry to GPFx file\n";
+        }
     }
 
-    if (parser.isSet(gpfxOpt)) {
-        gpmf.extractToGpfx(parser.value(gpfxOpt).toStdString());
+    if (parser.isSet(gpfxOpt))
+    {
+        ok = gpmf.extractToGpfx(parser.value(gpfxOpt).toStdString());
+        if (!ok) {
+            std::cerr << "Failed to extract telemetry to GPFx file\n";
+        }
     }
 
     return 0;

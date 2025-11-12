@@ -8,7 +8,8 @@ VideoOverlay::VideoOverlay(const QString& videoFile,
       videoFile(videoFile),
       telemetryFile(telemetryFile) {}
 
-bool VideoOverlay::applyOverlay(const QString& outputFile) {
+bool VideoOverlay::applyOverlay(const QString& outputFile) const
+{
     qDebug() << "[Stub] Applying overlay from telemetry file"
              << telemetryFile
              << "onto video"

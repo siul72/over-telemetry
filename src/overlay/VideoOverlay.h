@@ -17,7 +17,7 @@ public:
                           QObject* parent = nullptr);
 
     // Stubbed method – always returns true for now
-    bool applyOverlay(const QString& outputFile);
+    bool applyOverlay(const QString& outputFile) const;
 
 private:
     QString videoFile;
