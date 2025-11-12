@@ -4,11 +4,8 @@
 
 #include "Tag.h"
 
-Tag::Tag(const std::string& fourCC,
-         const std::string& type,
-         double sampleRateHz,
-         const std::vector<TagValue>& values)
-    : fourCC(fourCC),
-      type(type),
-      sampleRateHz(sampleRateHz),
-      values(values) {}
+Tag::Tag(std::string fourcc, std::string type, double sampleRate, std::vector<TagValue> values)
+        : fourcc_(std::move(fourcc)),
+          type_(std::move(type)),
+          sampleRate_(sampleRate),
+          values_(std::move(values)) {}

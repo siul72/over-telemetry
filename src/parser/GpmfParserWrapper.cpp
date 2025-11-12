@@ -1,10 +1,82 @@
 #include "GpmfParserWrapper.h"
 
 #include <cstring>
+#include <fstream>
 
 
-GpmfParserWrapper::GpmfParserWrapper(const std::string& inputFile)
-    : inputFile(inputFile) {}
+GpmfParserWrapper::GpmfParserWrapper(const std::string& inputFile): inputFile(inputFile){
+
+    GPMF_stream gs;
+    if (GPMF_Init(&gs, nullptr, 0) == GPMF_OK) {
+        // iterate samples, write CSV
+        GPMF_ResetState(&gs);
+    }
+}
+
+bool GpmfParserWrapper::extractToCsv(const std::string& outputDir) {
+    // Get all telemetry tags
+    auto tags = this->extractTags();
+    if (tags.empty()) {
+        return false; // nothing to export
+    }
+
+    // For each tag, create a CSV file in outputDir
+    for (const auto& tag : tags) {
+        std::string filename = outputDir + "/" + tag.name() + ".csv";
+        std::ofstream out(filename);
+        if (!out.is_open()) {
+            std::cerr << "Failed to open " << filename << " for writing\n";
+            return false;
+        }
+
+        // Write header
+        out << "timestamp,value,type\n";
+
+        // Write values
+        for (const auto& val : tag.values()) {
+            out << val.timestamp() << ","
+                << val.value() << ","
+                << val.type() << "\n";
+        }
+    }
+
+    return true;
+}
+
+bool GpmfParserWrapper::extractToGpfx(const std::string& outputFile) {
+    // Get all telemetry tags
+    auto tags = this->extractTags();
+    if (tags.empty()) {
+        return false; // nothing to export
+    }
+
+    std::ofstream out(outputFile);
+    if (!out.is_open()) {
+        std::cerr << "Failed to open " << outputFile << " for writing\n";
+        return false;
+    }
+
+    // GPFX header (simplified XML‑like structure)
+    out << "<gpfx>\n";
+
+    for (const auto& tag : tags) {
+        out << "  <tag name=\"" << tag.name()
+            << "\" type=\"" << tag.type()
+            << "\" sampleRate=\"" << tag.sampleRate() << "\">\n";
+
+        for (const auto& val : tag.values()) {
+            out << "    <value timestamp=\"" << val.timestamp()
+                << "\" type=\"" << val.type()
+                << "\">" << val.value() << "</value>\n";
+        }
+
+        out << "  </tag>\n";
+    }
+
+    out << "</gpfx>\n";
+
+    return true;
+}
 
 AVFormatContext* GpmfParserWrapper::openMP4File(size_t* mp4size) {
     AVFormatContext* fmtCtx = nullptr;
@@ -43,22 +115,6 @@ uint32_t GpmfParserWrapper::getNumberGPMFPayloads(AVFormatContext* fmtCtx)   {
     return fmtCtx->streams[gpmdStreamIndex]->nb_frames;
 }
 
-bool GpmfParserWrapper::extractToCsv(const std::string& outputDir) {
-    GPMF_stream gs;
-    if (GPMF_Init(&gs, nullptr, 0) == GPMF_OK) {
-        // iterate samples, write CSV
-        GPMF_ResetState(&gs);
-        return true;
-    }
-    return false;
-}
-
-bool GpmfParserWrapper::extractToGpfx(const std::string& outputFile) const
-{
-    std::cout << "[Stub] Extracting telemetry from " << inputFile
-              << " to GPFX file " << outputFile << std::endl;
-    return true; // always succeed for now
-}
 
 std::vector<Tag> GpmfParserWrapper::extractTags() {
     std::vector<Tag> tags;

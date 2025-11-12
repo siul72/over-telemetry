@@ -9,14 +9,17 @@
 #include <string>
 
 class TagValue {
-public:
-    double relativeTimestamp;   // e.g. 0.0, 0.01, 0.02
-    double value;               // decoded numeric value
-    std::string valueType;      // e.g. "float64", "int32"
+    double timestamp_;
+    double value_;
+    std::string type_;
 
-    TagValue(double relativeTimestamp,
-             double value,
-             const std::string& valueType);
+public:
+
+
+    TagValue(double ts, double val, std::string type);
+    [[nodiscard]] double timestamp() const { return timestamp_; }
+    [[nodiscard]] double value() const { return value_; }
+    [[nodiscard]] const std::string& type() const { return type_; }
 };
 
 

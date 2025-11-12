@@ -39,16 +39,16 @@ class GpmfParserWrapper {
     public:
 
         explicit GpmfParserWrapper(const std::string& inputFile);
-        [[nodiscard]] bool extractToCsv(const std::string& outputDir);
-        [[nodiscard]] bool extractToGpfx(const std::string& outputFile) const;
+        [[nodiscard]] bool extractToCsv(const std::string& outputFile) ;
+        [[nodiscard]] bool extractToGpfx(const std::string& outputFile) ;
+        std::vector<Tag> extractTags();
 
     private:
-    int gpmdStreamIndex;
+    int gpmdStreamIndex{};
     std::string inputFile;
-    std::vector<Tag> extractTags();
+
     AVFormatContext* openMP4File(size_t* mp4size);
     uint32_t getNumberGPMFPayloads(AVFormatContext* fmtCtx)  ;
-    AVFormatContext* openMP4File(size_t& mp4size);
     std::vector<uint32_t> getPayload(AVFormatContext* fmtCtx, int streamIndex, size_t& payloadSize, double& in_time, double& out_time) const;
 
 };

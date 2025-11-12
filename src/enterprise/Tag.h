@@ -11,17 +11,18 @@
 #include "TagValue.h"
 
 class Tag {
-public:
-    std::string fourCC;         // e.g. "ACCL", "GPS5"
-    std::string type;           // GPMF type code (e.g. 'f', 'L')
-    double sampleRateHz = 0.0;  // Samples per second
+    std::string fourcc_;
+    std::string type_;
+    double sampleRate_;
+    std::vector<TagValue> values_;
 
-    std::vector<TagValue> values; // Each sample as a TagValue
+    public:
+        Tag(std::string fourcc, std::string type, double sampleRate, std::vector<TagValue> values);
 
-    Tag(const std::string& fourCC,
-        const std::string& type,
-        double sampleRateHz,
-        const std::vector<TagValue>& values);
+        [[nodiscard]] const std::string& name() const { return fourcc_; }
+        [[nodiscard]] const std::string& type() const { return type_; }
+        [[nodiscard]] double sampleRate() const { return sampleRate_; }
+        [[nodiscard]] const std::vector<TagValue>& values() const { return values_; }
 };
 
 

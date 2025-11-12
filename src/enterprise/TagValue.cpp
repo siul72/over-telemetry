@@ -4,9 +4,4 @@
 
 #include "TagValue.h"
 
-TagValue::TagValue(double relativeTimestamp,
-                   double value,
-                   const std::string& valueType)
-    : relativeTimestamp(relativeTimestamp),
-      value(value),
-      valueType(valueType) {}
+TagValue::TagValue(double ts, double val, std::string type): timestamp_(ts), value_(val), type_(std::move(type)) {}
