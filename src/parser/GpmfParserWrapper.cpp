@@ -118,7 +118,6 @@ uint32_t GpmfParserWrapper::getNumberGPMFPayloads(AVFormatContext* fmtCtx)   {
 
 std::vector<Tag> GpmfParserWrapper::extractTags() {
     std::vector<Tag> tags;
-
     size_t mp4size = 0;
     AVFormatContext* mp4 = openMP4File(&mp4size);
     if (!mp4 || gpmdStreamIndex < 0) {
@@ -131,16 +130,13 @@ std::vector<Tag> GpmfParserWrapper::extractTags() {
     for (uint32_t i = 0; i < maxIter; ++i) {
         size_t payloadSize = 0;
         double in_time = 0.0, out_time = 0.0;
-
-        auto payload = getPayload(mp4, gpmdStreamIndex,
-                                  payloadSize, in_time, out_time);
+        auto payload = getPayload(mp4, gpmdStreamIndex, payloadSize, in_time, out_time);
         if (payload.empty()) {
             if (payloads == 0) break; // sequential read exhausted
             continue;
         }
 
         double payloadDuration = out_time - in_time;
-
         GPMF_stream gs;
         if (GPMF_OK == GPMF_Init(&gs, payload.data(),
                                  static_cast<uint32_t>(payload.size()))) {
@@ -165,7 +161,6 @@ std::vector<Tag> GpmfParserWrapper::extractTags() {
                 std::vector<float> scaled(totalSamples, 0.0f);
                 GPMF_SampleType stype = GPMF_Type(&gs);
                 //uint32_t targetType = (stype == GPMF_TYPE_DOUBLE) ? GPMF_TYPE_DOUBLE : GPMF_TYPE_FLOAT;
-
                 // Call GPMF_ScaledData correctly
                 GPMF_ERR err = GPMF_ScaledData(&gs,
                                                scaled.data(),       // buffer
@@ -184,9 +179,7 @@ std::vector<Tag> GpmfParserWrapper::extractTags() {
                 tagValues.reserve(totalSamples);
                 for (uint32_t j = 0; j < totalSamples; ++j) {
                     double ts = in_time + j * step;
-                    tagValues.emplace_back(ts,
-                                           static_cast<double>(scaled[j]),
-                                           "float32");
+                    tagValues.emplace_back(ts, static_cast<double>(scaled[j]), "float32");
                 }
 
                 tags.emplace_back(fourccString, typeString, sampleRateHz, tagValues);
