@@ -5,11 +5,15 @@
 #ifndef OVER_TELEMETRY_GPMFPARSERWRAPPER_H
 #define OVER_TELEMETRY_GPMFPARSERWRAPPER_H
 #pragma once
+#include "enterprise/TagFactory.h"
+
 extern "C" {
     #include "GPMF_parser.h"
     #include "GPMF_utils.h"
     #include <libavformat/avformat.h>
 }
+
+#include <QDebug>
 
 #include <string>
 #include <vector>
@@ -18,6 +22,14 @@ extern "C" {
 #include "enterprise/Tag.h"
 
 // --- Utility helpers ---
+using AnyTag = std::variant<
+    Tag<double>,
+    Tag<Vec3>,
+    Tag<GPS5Sample>,
+    Tag<GPS9Sample>
+    // add more as needed
+>;
+
 // Convert a FourCC uint32_t into a readable string
 static inline std::string fourccToString(uint32_t fourcc) {
     char s[5];
@@ -25,6 +37,16 @@ static inline std::string fourccToString(uint32_t fourcc) {
     s[1] = (fourcc >> 16) & 0xFF;
     s[2] = (fourcc >> 8)  & 0xFF;
     s[3] = (fourcc)       & 0xFF;
+    s[4] = '\0';
+    return {s};
+}
+
+static inline std::string keyToString(uint32_t key) {
+    char s[5];
+    s[3] = (key >> 24) & 0xFF;
+    s[2] = (key >> 16) & 0xFF;
+    s[1] = (key >> 8)  & 0xFF;
+    s[0] = (key)       & 0xFF;
     s[4] = '\0';
     return {s};
 }
@@ -38,19 +60,32 @@ static inline std::string sampleTypeToString(GPMF_SampleType type) {
 class GpmfParserWrapper {
     public:
 
-        explicit GpmfParserWrapper(const std::string& inputFile);
+        explicit GpmfParserWrapper(std::string  inputFile);
+        template <class T>
+        bool writeTagToCsv(const Tag<T>& tag, const std::string& outputDir);
         [[nodiscard]] bool extractToCsv(const std::string& outputFile) ;
+        template <class T>
+        bool writeTagToGpfx(const Tag<T>& tag, std::ofstream& out);
         [[nodiscard]] bool extractToGpfx(const std::string& outputFile) ;
-        std::vector<Tag> extractTags();
+        void parseTag(std::vector<AnyTag> tags, GPMF_stream& gs, AVStream* av_stream , const std::string& fourcc, std::vector<int32_t>& mrt_offsets, std::vector<std::uint64_t>& pmts_values);
+        std::vector<AnyTag> extractTags();
+        std::vector<uint32_t> getNextPayload(AVFormatContext* format_context, size_t& payload_size, double& in_time,
+                                             double& out_time) const;
 
     private:
-    int gpmdStreamIndex{};
+    int gpmdStreamIndex;
     std::string inputFile;
+    ScaleCache scaleCache_;
+    Tag<GPS9Sample> gps9Tag_;
+    void parseMRTS(GPMF_stream& gs, std::vector<int32_t>& mrt_offsets);
+    void parsePMTS(GPMF_stream& gs, std::vector<std::uint64_t>& pmts_values);
+    void parseGPS5(GPMF_stream& gs, Tag<GPS5Sample>& tag);
+    void parseGPS9(GPMF_stream& gs);
 
-    AVFormatContext* openMP4File(size_t* mp4size);
+        AVFormatContext* openMP4File(size_t* mp4size);
     uint32_t getNumberGPMFPayloads(AVFormatContext* fmtCtx)  ;
-    std::vector<uint32_t> getPayload(AVFormatContext* fmtCtx, int streamIndex, size_t& payloadSize, double& in_time, double& out_time) const;
-
+    std::vector<uint32_t> getPayload(AVFormatContext* format_context, size_t& payload_size, double& in_time, double& out_time) const;
+        void logTelemetryHierarchy(AVFormatContext* format_context);
 };
 
 

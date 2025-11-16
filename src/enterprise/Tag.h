@@ -10,19 +10,21 @@
 #include <vector>
 #include "TagValue.h"
 
-class Tag {
+template <typename  T> class Tag {
     std::string fourcc_;
-    std::string type_;
-    double sampleRate_;
-    std::vector<TagValue> values_;
+    uint32_t type_;
+    double sample_rate_;
+    std::vector<TagValue<T>> values_;
 
     public:
-        Tag(std::string fourcc, std::string type, double sampleRate, std::vector<TagValue> values);
+    Tag(std::string fourcc, uint32_t type, double sampleRate):fourcc_(std::move(fourcc)), type_(type),
+    sample_rate_(sampleRate) {};
 
-        [[nodiscard]] const std::string& name() const { return fourcc_; }
-        [[nodiscard]] const std::string& type() const { return type_; }
-        [[nodiscard]] double sampleRate() const { return sampleRate_; }
-        [[nodiscard]] const std::vector<TagValue>& values() const { return values_; }
+    void addValue(const TagValue<T>& val) { values_.push_back(val); }
+    [[nodiscard]] const std::string& name() const { return fourcc_; }
+    [[nodiscard]] const uint32_t& type() const { return type_; }
+    [[nodiscard]] double sampleRate() const { return sample_rate_; }
+    [[nodiscard]] const std::vector<TagValue<T>>& values() const { return values_; }
 };
 
 

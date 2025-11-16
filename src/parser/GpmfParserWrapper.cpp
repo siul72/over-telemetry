@@ -1,17 +1,52 @@
 #include "GpmfParserWrapper.h"
-
 #include <cstring>
 #include <fstream>
+#include <utility>
 
+#include "enterprise/TagFactory.h"
 
-GpmfParserWrapper::GpmfParserWrapper(const std::string& inputFile): inputFile(inputFile){
-
+GpmfParserWrapper::GpmfParserWrapper(std::string  inputFile) : gpmdStreamIndex(0), inputFile(std::move(inputFile)),
+                                                               gps9Tag_("GPS9", /*timebase*/ 0.0, /*samplerate*/ 1.0)
+{
     GPMF_stream gs;
-    if (GPMF_Init(&gs, nullptr, 0) == GPMF_OK) {
+    if (GPMF_Init(&gs, nullptr, 0) == GPMF_OK)
+    {
         // iterate samples, write CSV
         GPMF_ResetState(&gs);
     }
 }
+
+template <typename T> bool GpmfParserWrapper::writeTagToCsv(const Tag<T>& tag, const std::string& outputDir) {
+    std::string filename = outputDir + "/" + tag.name() + ".csv";
+    std::ofstream out(filename);
+    if (!out.is_open()) {
+        std::cerr << "Failed to open " << filename << " for writing\n";
+        return false;
+    }
+
+    // Header row: timestamp + one column per field
+    out << "timestamp";
+    if (!tag.values().empty()) {
+        const auto& units = tag.values().front().units();
+        for (size_t i = 0; i < units.size(); ++i) {
+            out << ",field" << i << "(" << units[i] << ")";
+        }
+    }
+    out << "\n";
+
+    // Write each sample
+    for (const auto& val : tag.values()) {
+        out << val.timestamp();
+        const auto& vals = val.values();   // always vector<double>
+        for (size_t i = 0; i < vals.size(); ++i) {
+            out << "," << vals[i];
+        }
+        out << "\n";
+    }
+
+    return true;
+}
+
 
 bool GpmfParserWrapper::extractToCsv(const std::string& outputDir) {
     // Get all telemetry tags
@@ -21,27 +56,36 @@ bool GpmfParserWrapper::extractToCsv(const std::string& outputDir) {
     }
 
     // For each tag, create a CSV file in outputDir
-    for (const auto& tag : tags) {
-        std::string filename = outputDir + "/" + tag.name() + ".csv";
-        std::ofstream out(filename);
-        if (!out.is_open()) {
-            std::cerr << "Failed to open " << filename << " for writing\n";
-            return false;
-        }
+    for (const auto& tagVariant : tags) {
 
-        // Write header
-        out << "timestamp,value,type\n";
-
-        // Write values
-        for (const auto& val : tag.values()) {
-            out << val.timestamp() << ","
-                << val.value() << ","
-                << val.type() << "\n";
-        }
+            std::visit([&](const auto& tag) {
+                writeTagToCsv(tag, outputDir);
+            },  tagVariant);
     }
-
     return true;
 }
+
+template <typename T> bool GpmfParserWrapper::writeTagToGpfx(const Tag<T>& tag, std::ofstream& out) {
+    out << "  <stream name=\"" << tag.name()
+        << "\" type=\"" << tag.type()
+        << "\" sampleRate=\"" << tag.sampleRate() << "\">\n";
+
+    for (const auto& val : tag.values()) {
+        out << "    <sample timestamp=\"" << val.timestamp() << "\"";
+
+        const auto& vals = val.values();
+        const auto& units = val.units();
+
+        for (size_t i = 0; i < vals.size(); ++i) {
+            out << " field" << i << "=\"" << vals[i]
+                << "\" unit" << i << "=\"" << units[i] << "\"";
+        }
+        out << " />\n";
+     }
+    out << "  </stream>\n";
+    return true;
+}
+
 
 bool GpmfParserWrapper::extractToGpfx(const std::string& outputFile) {
     // Get all telemetry tags
@@ -59,18 +103,10 @@ bool GpmfParserWrapper::extractToGpfx(const std::string& outputFile) {
     // GPFX header (simplified XML‑like structure)
     out << "<gpfx>\n";
 
-    for (const auto& tag : tags) {
-        out << "  <tag name=\"" << tag.name()
-            << "\" type=\"" << tag.type()
-            << "\" sampleRate=\"" << tag.sampleRate() << "\">\n";
-
-        for (const auto& val : tag.values()) {
-            out << "    <value timestamp=\"" << val.timestamp()
-                << "\" type=\"" << val.type()
-                << "\">" << val.value() << "</value>\n";
-        }
-
-        out << "  </tag>\n";
+    for (const auto& tagVariant : tags) {
+        std::visit([&](const auto& tag) {
+            writeTagToGpfx(tag, out);
+        }, tagVariant);
     }
 
     out << "</gpfx>\n";
@@ -106,6 +142,7 @@ uint32_t GpmfParserWrapper::getNumberGPMFPayloads(AVFormatContext* fmtCtx)   {
             break;
         }
     }
+
     if (gpmdStreamIndex < 0) {
         std::cerr << "No gpmd track found\n";
         return 0;
@@ -115,113 +152,380 @@ uint32_t GpmfParserWrapper::getNumberGPMFPayloads(AVFormatContext* fmtCtx)   {
     return fmtCtx->streams[gpmdStreamIndex]->nb_frames;
 }
 
-
-std::vector<Tag> GpmfParserWrapper::extractTags() {
-    std::vector<Tag> tags;
-    size_t mp4size = 0;
-    AVFormatContext* mp4 = openMP4File(&mp4size);
-    if (!mp4 || gpmdStreamIndex < 0) {
-        return tags;
-    }
-
-    uint32_t payloads = getNumberGPMFPayloads(mp4);
-    uint32_t maxIter = payloads ? payloads : UINT32_MAX;
-
-    for (uint32_t i = 0; i < maxIter; ++i) {
-        size_t payloadSize = 0;
-        double in_time = 0.0, out_time = 0.0;
-        auto payload = getPayload(mp4, gpmdStreamIndex, payloadSize, in_time, out_time);
-        if (payload.empty()) {
-            if (payloads == 0) break; // sequential read exhausted
-            continue;
-        }
-
-        double payloadDuration = out_time - in_time;
-        GPMF_stream gs;
-        if (GPMF_OK == GPMF_Init(&gs, payload.data(),
-                                 static_cast<uint32_t>(payload.size()))) {
-            while (GPMF_OK == GPMF_Next(&gs, GPMF_RECURSE_LEVELS)) {
-                // Convert FourCC and type using helpers
-                std::string fourccString = fourccToString(GPMF_Key(&gs));
-                std::string typeString   = sampleTypeToString(GPMF_Type(&gs));
-
-                // Compute sample counts
-                uint32_t samples  = GPMF_Repeat(&gs);
-                uint32_t elements = GPMF_ElementsInStruct(&gs);
-                uint32_t totalSamples = samples * elements;
-
-                // Copy raw data safely
-                uint32_t rawSize = GPMF_RawDataSize(&gs);
-                std::vector<uint8_t> raw(rawSize);
-                if (rawSize > 0) {
-                    void* rawPtr = GPMF_RawData(&gs);
-                    std::memcpy(raw.data(), rawPtr, rawSize);
-                }
-                // Decode scaled values (float32)
-                std::vector<float> scaled(totalSamples, 0.0f);
-                GPMF_SampleType stype = GPMF_Type(&gs);
-                //uint32_t targetType = (stype == GPMF_TYPE_DOUBLE) ? GPMF_TYPE_DOUBLE : GPMF_TYPE_FLOAT;
-                // Call GPMF_ScaledData correctly
-                GPMF_ERR err = GPMF_ScaledData(&gs,
-                                               scaled.data(),       // buffer
-                                               totalSamples,        // buffer size
-                                               0,                   // sample offset
-                                               samples,             // number of samples to read
-                                               GPMF_TYPE_DOUBLE);
-                // Compute sample rate from payload duration
-                double sampleRateHz = (payloadDuration > 0.0 && samples > 0)
-                                      ? (double)samples / payloadDuration
-                                      : 0.0;
-                double step = (sampleRateHz > 0.0) ? 1.0 / sampleRateHz : 0.0;
-
-                // Build TagValues with real timestamps
-                std::vector<TagValue> tagValues;
-                tagValues.reserve(totalSamples);
-                for (uint32_t j = 0; j < totalSamples; ++j) {
-                    double ts = in_time + j * step;
-                    tagValues.emplace_back(ts, static_cast<double>(scaled[j]), "float32");
-                }
-
-                tags.emplace_back(fourccString, typeString, sampleRateHz, tagValues);
-            }
-            GPMF_ResetState(&gs);
-        }
-    }
-
-    avformat_close_input(&mp4);
-    return tags;
+inline bool isLittleEndian() {
+    uint16_t x = 1;
+    return *reinterpret_cast<uint8_t*>(&x) == 1;
 }
 
-std::vector<uint32_t> GpmfParserWrapper::getPayload(AVFormatContext* fmtCtx, int streamIndex, size_t& payloadSize, double& in_time, double& out_time) const {
+void GpmfParserWrapper::parseMRTS(GPMF_stream& gs, std::vector<int32_t>& mrt_offsets) {
+    uint32_t samples = GPMF_Repeat(&gs);
+    size_t size = GPMF_RawDataSize(&gs);
+    size_t count = size / sizeof(uint32_t); // number of 32-bit elements
+
+    if (size >= samples)
+    {
+        mrt_offsets.resize(count);
+        memcpy(mrt_offsets.data(), GPMF_RawData(&gs), size);
+
+        if (isLittleEndian()) {
+            for (auto& v : mrt_offsets) {
+                v = BYTESWAP32(v);
+            }
+        }
+
+
+        qDebug() << "MRTS captured for frame:"
+                 << samples
+                 << "first=" << mrt_offsets.front()
+                 << "last="  << mrt_offsets.back();
+    }
+    else
+    {
+        qDebug() << "MRTS size mismatch: raw=" << size
+                 << "expected=" << samples * sizeof(uint32_t);
+    }
+}
+
+void GpmfParserWrapper::parsePMTS(GPMF_stream& gs, std::vector<std::uint64_t>& pmts_values) {
+    uint32_t samples = GPMF_Repeat(&gs);
+    size_t size = GPMF_RawDataSize(&gs);
+    auto type  = GPMF_Type(&gs);
+    uint32_t buffer_bytes = samples * sizeof(uint64_t);
+
+    if (size >= buffer_bytes && type == GPMF_TYPE_UNSIGNED_64BIT_INT)
+    {
+        pmts_values.resize(samples);
+
+
+        if (GPMF_OK == GPMF_FormattedData(&gs,
+                                          pmts_values.data(),
+                                          buffer_bytes,
+                                          0,
+                                          samples)) {
+            double time_base = 1; //av_q2d(av_stream->time_base);
+            qDebug() << "PMTS captured:" << samples
+                     << "first=" << static_cast<double>(pmts_values.front()) * time_base
+                     << "last="  << static_cast<double>(pmts_values.back()) * time_base;
+                                          } else {
+                                              qDebug() << "Failed to capture PMTS data";
+                                          }
+
+
+    }
+}
+
+void GpmfParserWrapper::parseGPS5(GPMF_stream& gs, Tag<GPS5Sample>& tag) {
+    uint32_t samples = GPMF_Repeat(&gs);
+
+    // Derive sample rate from TSMP or MRTS
+    double rate = 0.0;
+    // Dummy scale factors (from SCAL tag)
+    Scale scale_;
+    scale_.fields = { 10000000.0, 10000000.0, 1000.0, 100.0, 100000.0 };
+    /*if (!std::isnan(anchors_.tsmp_period_sec) && anchors_.tsmp_period_sec > 0) {
+        rate = 1.0 / anchors_.tsmp_period_sec;
+    } else if (anchors_.mrt_ms.size() > 1) {
+        double delta_ms = anchors_.mrt_ms.back() - anchors_.mrt_ms.front();
+        rate = (samples - 1) / (delta_ms / 1000.0);
+    }*/
+    //tag.setSampleRate(rate);
+
+    // Extract values as before
+    std::vector<int32_t> raw(samples * 5);
+    uint32_t bytes = raw.size() * sizeof(int32_t);
+    if (GPMF_OK == GPMF_FormattedData(&gs, raw.data(), bytes, 0, samples)) {
+        double t_delta = 1.0 / rate; // spacing between samples
+        for (uint32_t i = 0; i < samples; ++i) {
+            double lat   = raw[i*5 + 0] / scale_.fields[0];
+            double lon   = raw[i*5 + 1] / scale_.fields[1];
+            double alt   = raw[i*5 + 2] / scale_.fields[2];
+            double speed = raw[i*5 + 3] / scale_.fields[3];
+            double course= raw[i*5 + 4] / scale_.fields[4];
+
+            if (lat == 0 && lon == 0 && alt == 0) continue;
+
+            //double ts = anchors_.gpsu_epoch_sec + i * t_delta;
+            double ts = i * t_delta;
+            GPS5Sample sample{lat, lon, alt, speed, course};
+            tag.addValue(TagValue<GPS5Sample>(ts, sample,
+                {"deg","deg","m","m/s","deg"}));
+        }
+    }
+}
+
+void GpmfParserWrapper::parseGPS9(GPMF_stream& gs)
+{
+    uint32_t samples = GPMF_Repeat(&gs);
+    uint32_t elems  = GPMF_ElementsInStruct(&gs);
+    char type       = GPMF_Type(&gs);
+
+    std::vector<GPS9Raw> raw(samples);
+    uint32_t bytes = raw.size() * sizeof(GPS9Raw);
+    const auto& [fields] = gps9Scale();
+
+    if (GPMF_OK == GPMF_FormattedData(&gs, raw.data(), bytes, 0, samples))
+    {
+        //double t_delta = (rate > 0.0) ? 1.0 / rate : 0.0;
+
+        for (uint32_t i = 0; i < samples; ++i)
+        {
+            const GPS9Raw& r = raw[i];
+
+            double lat     = r.lat     / 1e7;   // degrees
+            double lon     = r.lon     / 1e7;   // degrees
+            double alt     = r.alt     / 1000.0; // meters
+            double speed2D = r.speed2D / 1000.0;  // m/s
+            double speed3D = r.speed3D / 100.0;  // m/s
+            double days    = r.days;             // days since 2000
+            double secs    = r.secs    / 1000.0; // seconds since midnight
+            int16_t dop    = r.dop     / 100.0;  // dimensionless
+            int16_t fix    = r.fix;              // fix status
+
+
+            const double ts = i ; // or anchors_.gpsu_epoch_sec + i * t_delta
+            const GPS9Sample sample{lat, lon, alt, speed2D, speed3D,
+                              days, secs, dop, fix};
+
+            gps9Tag_.addValue(TagValue(ts, sample,
+                {"deg","deg","m","m/s","days","s","-","-"}));
+        }
+    }
+}
+
+
+
+void GpmfParserWrapper::parseTag(std::vector<AnyTag> tags_, GPMF_stream& gs, AVStream* av_stream , const std::string& fourcc, std::vector<int32_t>& mrt_offsets, std::vector<std::uint64_t>& pmts_values) {
+    if (fourcc == "GPS5") {
+        Tag<GPS5Sample> gps5Tag("GPS5", 63, 18.0);
+        parseGPS5(gs, gps5Tag);
+        tags_.emplace_back(std::move(gps5Tag));
+    }
+    else if (fourcc == "GPS9") {
+        Tag<GPS9Sample> gps9Tag("GPS9", 63, 1.0); // sample rate depends on metadata
+        //parseGPS9(gs, gps9Tag);
+        tags_.push_back(std::move(gps9Tag));
+    }
+    else if (fourcc == "GYRO") {
+        Tag<Vec3> gyroTag("GYRO", 63, 200.0);
+        //parseGYRO(gs, gyroTag);
+        tags_.push_back(std::move(gyroTag));
+    }
+    else if (fourcc == "ACCL") {
+        Tag<Vec3> accelTag("ACCL", 63, 200.0);
+        //parseACCL(gs, accelTag);
+        tags_.push_back(std::move(accelTag));
+    }
+    else if (fourcc == "ALTI") {
+        Tag<double> altTag("ALTI", 63, 1.0);
+        //parseAltitude(gs, altTag);
+        tags_.push_back(std::move(altTag));
+    }
+    else if (fourcc == "PMTS") {
+        parsePMTS(gs, pmts_values); // anchors only, not stored in Tag<T>
+    }
+    else if (fourcc == "MRTS") {
+        parseMRTS(gs, mrt_offsets); // anchors only
+    }
+    else if (fourcc == "SCAL") {
+        //parseSCAL(gs); // scaling factors
+    }
+    else if (fourcc == "GPSU") {
+        //parseGPSU(gs); // absolute time anchor
+    }
+    else if (fourcc == "TSMP") {
+        //parseTSMP(gs); // sample period
+    }
+    else if (fourcc == "GPSP") {
+        //parseGPSP(gs); // DOP/precision
+    }
+    else if (fourcc == "SYST") {
+        //parseSYST(gs); // system time
+    }
+}
+
+
+std::vector<AnyTag> GpmfParserWrapper::extractTags() {
+
+    std::vector<AnyTag> tags_;
+    std::vector<int32_t> mrt_offsets;
+    std::vector<std::uint64_t> pmts_values;
+    size_t mp4size = 0;
+    AVFormatContext* format_context = openMP4File(&mp4size);
+    if (format_context == nullptr) {
+        return tags_;
+    }
+    getNumberGPMFPayloads(format_context);
+    logTelemetryHierarchy(format_context);
+
+    return tags_;
+}
+
+std::vector<uint32_t> GpmfParserWrapper::getNextPayload(
+    AVFormatContext* format_context,
+    size_t& payload_size,
+    double& in_time,
+    double& out_time) const
+{
     std::vector<uint32_t> buffer;
-    payloadSize = 0;
+    payload_size = 0;
     in_time = 0.0;
     out_time = 0.0;
 
-    AVPacket* pkt = av_packet_alloc();
-    if (!pkt) return buffer;
+    AVPacket* av_packet = av_packet_alloc();
+    if (!av_packet) return buffer;
 
-    while (av_read_frame(fmtCtx, pkt) >= 0) {
-        if (pkt->stream_index == streamIndex) {
-            payloadSize = static_cast<size_t>(pkt->size);
+    // Read the next packet in sequence
+    while (av_read_frame(format_context, av_packet) >= 0)
+    {
+        if (av_packet->stream_index != gpmdStreamIndex)
+        {
+            continue;
+        }
 
-            AVStream* st = fmtCtx->streams[streamIndex];
-            if (pkt->pts != AV_NOPTS_VALUE) {
-                in_time = pkt->pts * av_q2d(st->time_base);
-            }
-            out_time = (pkt->pts + pkt->duration) * av_q2d(st->time_base);
+        payload_size = static_cast<size_t>(av_packet->size);
+        if (payload_size % 4 == 0) // must be word-aligned
+        {
+            AVStream* av_stream = format_context->streams[gpmdStreamIndex];
 
-            // Align to 32-bit words
-            size_t words = payloadSize / 4;
+            if (av_packet->pts != AV_NOPTS_VALUE)
+                in_time = av_q2d(av_stream->time_base) * static_cast<double>(av_packet->pts);
+
+            out_time = static_cast<double>(av_packet->pts + av_packet->duration) *
+                       av_q2d(av_stream->time_base);
+
+            size_t words = payload_size / 4;
+            buffer.clear();
             buffer.resize(words);
-            std::memcpy(buffer.data(), pkt->data, words * 4);
+            std::memcpy(buffer.data(), av_packet->data, words * 4);
+            qDebug() << "next payload:" << av_packet->data << " size:" << av_packet->size;
 
-            av_packet_unref(pkt);
             break;
+
+        }
+    }
+
+    av_packet_unref(av_packet);
+    av_packet_free(&av_packet);
+    return buffer; // empty if EOF or not gpmd
+}
+
+
+std::vector<uint32_t> GpmfParserWrapper::getPayload(AVFormatContext* format_context, size_t& payload_size, double& in_time, double& out_time) const {
+    std::vector<uint32_t> buffer;
+    payload_size = 0;
+    in_time = 0.0;
+    out_time = 0.0;
+
+    AVPacket* av_packet = av_packet_alloc();
+    if (!av_packet) return buffer;
+
+    while (av_read_frame(format_context, av_packet) >= 0) {
+        if (av_packet->stream_index == gpmdStreamIndex) {
+            payload_size = static_cast<size_t>(av_packet->size);
+
+            if (payload_size % 4 != 0) {
+                // Skip this packet, it's not properly word-aligned
+                av_packet_unref(av_packet);
+                continue;
+            }
+            AVStream* av_stream = format_context->streams[gpmdStreamIndex];
+            if (av_packet->pts != AV_NOPTS_VALUE) {
+                in_time = av_q2d(av_stream->time_base) * static_cast<double>(av_packet->pts);
+            }
+            out_time = static_cast<double>(av_packet->pts + av_packet->duration) * av_q2d(av_stream->time_base);
+            // Align to 32-bit words
+            size_t words = payload_size / 4;
+            buffer.resize(words);
+            std::memcpy(buffer.data(), av_packet->data, words * 4);
+            av_packet_unref(av_packet);
+            break;
+        }
+        av_packet_unref(av_packet);
+    }
+    av_packet_free(&av_packet);
+    return buffer;
+}
+
+void GpmfParserWrapper::logTelemetryHierarchy(AVFormatContext* format_context)
+{
+
+    AVPacket* pkt = av_packet_alloc();
+
+
+    while (av_read_frame(format_context, pkt) >= 0)
+    {
+        if (pkt->stream_index == gpmdStreamIndex)
+        {
+            size_t payload_size = pkt->size;
+            if (payload_size % 4 == 0)
+            {
+                GPMF_stream gs;
+                if (GPMF_OK == GPMF_Init(&gs, reinterpret_cast<uint32_t*>(pkt->data), static_cast<uint32_t>(payload_size)))
+                {
+                    GPMF_ResetState(&gs);
+                    if (GPMF_OK == GPMF_Validate(&gs, GPMF_RECURSE_LEVELS))
+                    {
+                        auto ret = GPMF_FindNext(&gs, GPMF_KEY_STREAM, static_cast<GPMF_LEVELS>(GPMF_RECURSE_LEVELS | GPMF_TOLERANT));
+                        while (ret == GPMF_OK)
+                        {
+
+                            if (GPMF_OK == GPMF_SeekToSamples(&gs))
+                            {
+                                auto key   = GPMF_Key(&gs);
+                                auto key_string   = keyToString(key);
+                                GPMF_SampleType t = GPMF_Type(&gs);
+                                uint32_t elems    = GPMF_ElementsInStruct(&gs);
+                                uint32_t samples  = GPMF_PayloadSampleCount(&gs);
+
+                                if (samples > 0)
+                                {
+
+                                    // If complex type, look backwards for TYPE tag
+                                    if (t == GPMF_TYPE_COMPLEX)
+                                    {
+                                        GPMF_stream find_stream;
+                                        GPMF_CopyState(&gs, &find_stream);
+
+                                        if (GPMF_OK == GPMF_FindPrev(&find_stream, GPMF_KEY_TYPE,
+                                                                     static_cast<GPMF_LEVELS>(GPMF_CURRENT_LEVEL | GPMF_TOLERANT)))
+                                        {
+                                            char tmp[64];
+                                            auto data = static_cast<char*>(GPMF_RawData(&find_stream));
+                                            uint32_t size = GPMF_RawDataSize(&find_stream);
+
+                                            if (size < sizeof(tmp))
+                                            {
+                                                memcpy(tmp, data, size);
+                                                tmp[size] = 0;
+                                                qDebug() << "types: " << tmp ;
+                                            }
+                                        }
+                                    }
+
+                                    if (key == GpmfKeys::OT_GPMF_KEY_GPS9)
+                                    {
+                                        parseGPS9(gs);
+
+
+                                    }
+
+                                }
+                            }
+
+                            ret = GPMF_FindNext(&gs, GPMF_KEY_STREAM, static_cast<GPMF_LEVELS>(GPMF_RECURSE_LEVELS | GPMF_TOLERANT));
+                        }
+                    }
+                }
+            } else
+            {
+                qDebug() << "tag disaligned";
+            }
         }
         av_packet_unref(pkt);
     }
-
     av_packet_free(&pkt);
-    return buffer;
+    avformat_close_input(&format_context);
 }
+
+
+

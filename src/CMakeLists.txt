@@ -13,8 +13,6 @@ file(GLOB SRC_FILES *.cpp parser/*.cpp overlay/*.cpp utils/*.cpp)
 add_executable(OverTelemetry ${SRC_FILES}
         overlay/VideoOverlay.h
         overlay/VideoOverlay.cpp
-        enterprise/TagValue.cpp
         enterprise/TagValue.h
-        enterprise/Tag.cpp
         enterprise/Tag.h)
 target_link_libraries(OverTelemetry PRIVATE  PkgConfig::FFMPEG ${GPMF_LIBRARIES} Qt6::Core)

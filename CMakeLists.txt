@@ -17,7 +17,8 @@ file(GLOB_RECURSE SRC_FILES
         ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp
 )
 
-add_executable(OverTelemetry ${SRC_FILES})
+add_executable(OverTelemetry ${SRC_FILES}
+        src/enterprise/TagFactory.h)
 
 target_include_directories(OverTelemetry PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src
