@@ -4,7 +4,8 @@
 
 #ifndef OVERTELEMETRY_TAGVALUE_H
 #define OVERTELEMETRY_TAGVALUE_H
-
+#include <chrono>
+#include <ctime>
 #pragma once
 #include <cstdint>
 #include <string>
@@ -15,17 +16,26 @@ struct GPS5Sample;
 struct GPS9Sample;
 
 template <typename  T> class TagValue {
+
     double timestamp_;
+    std::time_t unix_timestamp_;
     T value_;
     std::vector<std::string> units_;
+    uint32_t packet_index_, payload_index_;
+
+
+
 
 public:
 
-
-    TagValue(double ts, T  val, std::vector<std::string> units) :timestamp_(ts), value_(std::move(val)), units_(std::move(units)) {}
-
+    TagValue(const uint32_t packet_index, const uint32_t payload_index, const double ts,
+        T  val, std::vector<std::string> units) :
+    timestamp_(ts), value_(std::move(val)), units_(std::move(units)),
+    packet_index_(packet_index),
+    payload_index_(payload_index){}
 
     [[nodiscard]] double timestamp() const { return timestamp_; }
+    [[nodiscard]] double unix_timestamp() const { return unix_timestamp_; }
     [[nodiscard]] const T& value() const { return value_; }
     [[nodiscard]] const std::vector<std::string>& units() const { return units_; }
 
@@ -45,6 +55,25 @@ public:
         } else {
             return {}; // fallback
         }
+    }
+
+    void gps9ToUnixTimestamp()
+    {
+        using namespace std::chrono;
+
+        // Base epoch: 2000-01-01 00:00:00 UTC
+        std::tm base{};
+        base.tm_year = 100; // years since 1900 → 2000
+        base.tm_mon  = 0;   // January
+        base.tm_mday = 1;
+
+        std::time_t epoch2000 = timegm(&base); // seconds since Unix epoch
+
+        // Convert GPS9 fields
+        unix_timestamp_ = epoch2000 + static_cast<std::time_t>(value_.days_since_2000) * 86400   // days → seconds
+                            + static_cast<std::time_t>(value_.secs_since_midnight);
+
+
     }
 };
 

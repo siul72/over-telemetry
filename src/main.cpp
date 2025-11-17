@@ -13,8 +13,8 @@ int main(int argc, char *argv[]) {
     parser.setApplicationDescription("OverTelemetry Console Tool");
     parser.addHelpOption();
 
-    QCommandLineOption inputOpt({"i", "input"}, "Input file (.mp4, .csv, .gpfx)", "file");
-    QCommandLineOption outputOpt({"o", "output"}, "Output formats (csv,gpfx,mp4)", "formats");
+    QCommandLineOption inputOpt({"i", "input"}, "Input file (.mp4, .csv, .gpx)", "file");
+    QCommandLineOption outputOpt({"o", "output"}, "Output formats (csv,gpx,mp4)", "formats");
 
     parser.addOption(inputOpt);
     parser.addOption(outputOpt);
@@ -30,13 +30,13 @@ int main(int argc, char *argv[]) {
     QStringList outputs = parser.value(outputOpt).split(",", Qt::SkipEmptyParts);
 
     if (outputs.isEmpty()) {
-        qCritical("No output formats specified. Use --output <csv,gpfx,mp4>");
+        qCritical("No output formats specified. Use --output <csv,gpx,mp4>");
         return 1;
     }
 
     // Validate input extension
     QString ext_input = QFileInfo(inputFile).suffix().toLower();
-    if (ext_input != "mp4" && ext_input != "csv" && ext_input != "gpfx") {
+    if (ext_input != "mp4" && ext_input != "csv" && ext_input != "gpx") {
         qCritical("Unsupported input format: %s", qPrintable(ext_input));
         return 1;
     }
@@ -45,11 +45,11 @@ int main(int argc, char *argv[]) {
     for (const QString& out : outputs) {
         QString ext_output = QFileInfo(out).suffix().toLower();
         if (ext_input == "mp4") {
-            if (ext_output != "csv" && ext_output != "gpfx") {
-                qCritical("For mp4 input, only csv or gpfx outputs are allowed.");
+            if (ext_output != "csv" && ext_output != "gpx") {
+                qCritical("For mp4 input, only csv or gpx outputs are allowed.");
                 return 1;
             }
-        } else if (ext_input == "csv" || ext_input == "gpfx") {
+        } else if (ext_input == "csv" || ext_input == "gpx") {
             if (ext_output != "mp4" && ext_output != "csv") {
                 qCritical("For csv/gpx input, only mp4 or csv outputs are allowed.");
                 return 1;
@@ -67,9 +67,9 @@ int main(int argc, char *argv[]) {
                 if (!gpmf.extractToCsv(out.toStdString())) {
                     qWarning("Failed to export CSV");
                 }
-            } else if (ext == "gpfx") {
+            } else if (ext == "gpx") {
                 if (!gpmf.extractToGpfx(out.toStdString())) {
-                    qWarning("Failed to export GPFX");
+                    qWarning("Failed to export GPX");
                 }
             } else if (ext == "mp4") {
                 qWarning("Export to MP4 not yet implemented");

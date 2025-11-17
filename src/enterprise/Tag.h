@@ -25,6 +25,7 @@ template <typename  T> class Tag {
     [[nodiscard]] const uint32_t& type() const { return type_; }
     [[nodiscard]] double sampleRate() const { return sample_rate_; }
     [[nodiscard]] const std::vector<TagValue<T>>& values() const { return values_; }
+
 };
 
 

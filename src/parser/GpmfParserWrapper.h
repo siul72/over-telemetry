@@ -58,34 +58,38 @@ static inline std::string sampleTypeToString(GPMF_SampleType type) {
 
 
 class GpmfParserWrapper {
+
     public:
 
         explicit GpmfParserWrapper(std::string  inputFile);
-        template <class T>
-        bool writeTagToCsv(const Tag<T>& tag, const std::string& outputDir);
-        [[nodiscard]] bool extractToCsv(const std::string& outputFile) ;
-        template <class T>
-        bool writeTagToGpfx(const Tag<T>& tag, std::ofstream& out);
-        [[nodiscard]] bool extractToGpfx(const std::string& outputFile) ;
+
+        bool extractToCsv(const std::string& outputFile) ;
+        bool extractToGpfx(const std::string& outputFile) ;
         void parseTag(std::vector<AnyTag> tags, GPMF_stream& gs, AVStream* av_stream , const std::string& fourcc, std::vector<int32_t>& mrt_offsets, std::vector<std::uint64_t>& pmts_values);
-        std::vector<AnyTag> extractTags();
+        void extractTags();
         std::vector<uint32_t> getNextPayload(AVFormatContext* format_context, size_t& payload_size, double& in_time,
                                              double& out_time) const;
 
     private:
+
     int gpmdStreamIndex;
     std::string inputFile;
     ScaleCache scaleCache_;
     Tag<GPS9Sample> gps9Tag_;
+    using TagVariantPtr = std::variant<Tag<double>*, Tag<Vec3>*, Tag<GPS5Sample>*, Tag<GPS9Sample>*>;
+    std::vector<TagVariantPtr> tagList_;
+
     void parseMRTS(GPMF_stream& gs, std::vector<int32_t>& mrt_offsets);
     void parsePMTS(GPMF_stream& gs, std::vector<std::uint64_t>& pmts_values);
     void parseGPS5(GPMF_stream& gs, Tag<GPS5Sample>& tag);
-    void parseGPS9(GPMF_stream& gs);
+    void parseGPS9(GPMF_stream& gs, uint32_t packet_index, uint32_t payload_index);
 
-        AVFormatContext* openMP4File(size_t* mp4size);
+    AVFormatContext* openMP4File(size_t* mp4size);
     uint32_t getNumberGPMFPayloads(AVFormatContext* fmtCtx)  ;
     std::vector<uint32_t> getPayload(AVFormatContext* format_context, size_t& payload_size, double& in_time, double& out_time) const;
-        void logTelemetryHierarchy(AVFormatContext* format_context);
+    void extractTelemetry(AVFormatContext* format_context);
+    template <class T> bool writeTagToGpfx(const Tag<T>* tag, std::ofstream& out);
+    template <class T> bool writeTagToCsv(const Tag<T>* tag, const std::string& outputDir);
 };
 
 
