@@ -19,6 +19,7 @@ extern "C" {
 
 #include <QObject>
 #include <QString>
+#include <QVariant>
 
 struct VideoInfo {
     double frameRate;
@@ -27,15 +28,11 @@ struct VideoInfo {
     double duration;
 };
 
-// Forward declare your Sample type
-struct Sample {
-    double value;
-    // or a richer struct with lat/lon/alt etc.
-};
-
 using TelemetryKey = TelemetryKeyHelper::TelemetryKey;
+using TelemetryFrame = std::unordered_map<TelemetryKey, QVariant>;
 
-class VideoOverlay : public QObject {
+
+class VideoOverlay final : public QObject {
     Q_OBJECT
 public:
 
@@ -45,17 +42,17 @@ public:
     [[nodiscard]] bool applyOverlay(const QString& outputFile) const;
 
     VideoInfo probeVideo();
-    [[nodiscard]] TelemetryKey mapTagToKey(const std::string& tagName) const;
+    [[nodiscard]] static TelemetryKey mapTagToKey(const std::string& tagName);
     void buildTimeline();
     // Type alias for one frame’s telemetry snapshot
-    using TelemetryFrame = std::unordered_map<TelemetryKey, Sample>;
+
 
 private:
     GpmfParserWrapper& parser_;
     QString videoFile;
     QString telemetryFile;
     // Timeline: ordered by frame timestamp
-    std::map<double, TelemetryFrame> timeline;
+    QMap<double, TelemetryFrame> timeline;
     VideoInfo video_info_;
 
 };

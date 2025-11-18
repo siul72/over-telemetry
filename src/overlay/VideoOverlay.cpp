@@ -1,5 +1,6 @@
 #include "VideoOverlay.h"
 #include <QDebug>
+#include <QVariant>
 #include <utility>
 
 VideoOverlay::VideoOverlay(QString  videoFile, QObject* parent)
@@ -71,7 +72,8 @@ VideoInfo VideoOverlay::probeVideo() {
     return info;
 }
 
-TelemetryKey VideoOverlay::mapTagToKey(const std::string& tagName) const {
+TelemetryKey VideoOverlay::mapTagToKey(const std::string& tagName)
+{
     if (tagName == "GPS9.lat" || tagName == "GPS5.lat") return TelemetryKey::Latitude;
     if (tagName == "GPS9.lon" || tagName == "GPS5.lon") return TelemetryKey::Longitude;
     if (tagName == "GPS9.alt" || tagName == "GPS5.alt") return TelemetryKey::Altitude;
@@ -86,22 +88,47 @@ TelemetryKey VideoOverlay::mapTagToKey(const std::string& tagName) const {
     return TelemetryKey::Unknown;
 }
 
+inline TelemetryFrame makeFrame(const GPS9Sample& s) {
+    TelemetryFrame frame;
+
+    // Coordinates as a QPair<double,double>
+    frame[TelemetryKey::Coordinates] = QVariant::fromValue(QPair<double,double>(s.lat, s.lon));
+
+    // Altitude and speed as scalars
+    frame[TelemetryKey::Altitude]  = s.alt;
+    frame[TelemetryKey::Speed3D]   = s.speed3D;
+
+    return frame;
+}
+
+
 void VideoOverlay::buildTimeline() {
 
 
-    double frameInterval = 1.0 / video_info_.frameRate;
-    for (int frameIndex = 0; frameIndex < video_info_.duration * video_info_.frameRate; ++frameIndex) {
-        double frameTime = frameIndex * frameInterval;
-        TelemetryFrame frameData;
+     for (const TagVariantPtr& tagVariant : parser_.getTagList()) {
+        std::visit([&](auto* tag) {
+            using TagType = std::decay_t<decltype(*tag)>; // deduce type of *tag
 
-        for (const TagVariantPtr tag : parser_.getTagList()) {
-            //auto sample = interpolateSample(tag, frameTime);
-            //TelemetryKey key = mapTagToKey(tag->name());
-            //frameData[key] = sample;
-        }
+            if constexpr (std::is_same_v<TagType, Tag<GPS9Sample>>) {
+                // ✅ This branch only compiles for Tag<GPS9Sample>
+                qDebug() << "Found GPS9Sample tag";
 
-        timeline[frameTime] = std::move(frameData);
+                for (const auto& sample : tag->values()) {
+                    const GPS9Sample& gps = sample.raw(); // or sample.value_ if you expose it
+                    TelemetryFrame tf = makeFrame(gps);
+                    timeline[sample.unix_timestamp()] = tf;
+
+                }
+            }
+            else if constexpr (std::is_same_v<TagType, Tag<GPS5Sample>>) {
+                // Handle GPS5Sample similarly
+            }
+            else {
+                // Other tag types (double, Vec3, etc.)
+            }
+        }, tagVariant);
     }
+
 }
 
 

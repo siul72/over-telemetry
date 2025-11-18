@@ -23,7 +23,7 @@ public:
         AccelY,
         AccelZ,
         Slope,
-        Unknown
+        Unknown, Coordinates
     };
     Q_ENUM(TelemetryKey)
 };
