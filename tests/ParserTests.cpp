@@ -13,7 +13,7 @@ private slots:
 
     void testGpfxExport() {
         GpmfParserWrapper parser("data/sample.mp4");
-        QVERIFY(parser.extractToGpfx("data/output.gpfx"));
+        QVERIFY(parser.extractToGpx("data/output.gpfx"));
     }
 
     void testExtractTags() {

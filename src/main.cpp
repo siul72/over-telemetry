@@ -5,6 +5,7 @@
 #include <QCommandLineParser>
 #include <qfileinfo.h>
 
+#include "overlay/VideoOverlay.h"
 #include "parser/GpmfParserWrapper.h"
 
 int main(int argc, char *argv[]) {
@@ -59,7 +60,8 @@ int main(int argc, char *argv[]) {
 
     if (ext_input == "mp4")
     {
-        GpmfParserWrapper gpmf(inputFile.toStdString());
+
+        auto& gpmf = GpmfParserWrapper::getInstance(inputFile.toStdString());
         for (const QString& out : outputs) {
             QString ext = QFileInfo(out).suffix().toLower();
 
@@ -68,11 +70,13 @@ int main(int argc, char *argv[]) {
                     qWarning("Failed to export CSV");
                 }
             } else if (ext == "gpx") {
-                if (!gpmf.extractToGpfx(out.toStdString())) {
+                if (!gpmf.extractToGpx(out.toStdString())) {
                     qWarning("Failed to export GPX");
                 }
             } else if (ext == "mp4") {
-                qWarning("Export to MP4 not yet implemented");
+                VideoOverlay video_overlay(inputFile, &app);
+                // 2. Probe video properties (frame rate, duration, resolution)
+                VideoInfo info = video_overlay.probeVideo();
             } else {
                 qCritical("Unsupported output format: %s", qPrintable(ext));
                 return 1;

@@ -5,8 +5,35 @@
 #include "enterprise/TagFactory.h"
 #include <QDateTime>
 
-GpmfParserWrapper::GpmfParserWrapper(std::string  inputFile) : gpmdStreamIndex(0), inputFile(std::move(inputFile)),
-                                                               gps9Tag_("GPS9", /*timebase*/ 0.0, /*samplerate*/ 10){
+#include "enterprise/scale.h"
+
+inline Scale gps5Scale() {
+    return Scale{ 10000000.0, 10000000.0, 1000.0, 100.0, 1.0 };
+}
+
+
+// Hardcoded GPS9 scalers
+inline Scale gps9Scale()
+{
+    return Scale{
+                {
+                    10000000.0, // lat
+                    10000000.0, // lon
+                    1000.0,    // alt
+                    100.0,     // speed2D
+                    100.0,     // speed3D
+                    1.0,       // days
+                    1000.0,    // secs
+                    100.0,     // dop
+                    1.0        // fix
+                }
+    };
+}
+
+GpmfParserWrapper::GpmfParserWrapper(std::string  inputFile) : format_context_(nullptr), gpmdStreamIndex(0),
+                                                               inputFile(std::move(inputFile)),
+                                                               gps9Tag_("GPS9", /*timebase*/ 0.0, /*samplerate*/ 10)
+{
     GPMF_stream gs;
     if (GPMF_Init(&gs, nullptr, 0) == GPMF_OK)
     {
@@ -15,7 +42,7 @@ GpmfParserWrapper::GpmfParserWrapper(std::string  inputFile) : gpmdStreamIndex(0
     }
 
     // Store pointer to the persistent gps9Tag_ in the tag list
-    tagList_.push_back(&gps9Tag_);
+    tag_list_.emplace_back(&gps9Tag_);
 }
 
 template <typename T> bool GpmfParserWrapper::writeTagToCsv(const Tag<T>* tag, const std::string& outputDir) {
@@ -52,10 +79,13 @@ template <typename T> bool GpmfParserWrapper::writeTagToCsv(const Tag<T>* tag, c
 
 bool GpmfParserWrapper::extractToCsv(const std::string& outputDir) {
     // Get all telemetry tags
-    this->extractTags();
+    if (tag_list_.empty()) {
+        this->extractTags();
+    }
+
 
     // For each tag, create a CSV file in outputDir
-    for (const auto& tagVariant : tagList_) {
+    for (const auto& tagVariant : tag_list_) {
 
             std::visit([&](const auto& tag) {
                 writeTagToCsv(tag, outputDir);
@@ -64,17 +94,17 @@ bool GpmfParserWrapper::extractToCsv(const std::string& outputDir) {
     return true;
 }
 
-template <typename T> bool GpmfParserWrapper::writeTagToGpfx(const Tag<T>* tag, std::ofstream& out)
+template <typename T> bool GpmfParserWrapper::writeTagToGpx(const Tag<T>* tag, std::ofstream& out)
 {
 
     return true;
 }
 
-template <> bool GpmfParserWrapper::writeTagToGpfx<GPS9Sample>(const Tag<GPS9Sample>* tag, std::ofstream& out)
+template <> bool GpmfParserWrapper::writeTagToGpx<GPS9Sample>(const Tag<GPS9Sample>* tag, std::ofstream& out)
 {
     for (const auto& s : tag->values()) {
 
-        const GPS9Sample& gps = s.value();
+        const GPS9Sample& gps = s.raw();
         QString latStr = QString::number(gps.lat, 'f', 7);   // fixed, 7 decimals
         QString lonStr = QString::number(gps.lon, 'f', 7);   // fixed, 7 decimals
         QString eleStr = QString::number(gps.alt, 'f', 3);
@@ -105,10 +135,11 @@ template <> bool GpmfParserWrapper::writeTagToGpfx<GPS9Sample>(const Tag<GPS9Sam
 
 
 
-bool GpmfParserWrapper::extractToGpfx(const std::string& outputFile) {
+bool GpmfParserWrapper::extractToGpx(const std::string& outputFile) {
     // Get all telemetry tags
-
-    this->extractTags();
+    if (tag_list_.empty()) {
+        this->extractTags();
+    }
 
     std::ofstream out(outputFile);
     if (!out.is_open()) {
@@ -116,7 +147,7 @@ bool GpmfParserWrapper::extractToGpfx(const std::string& outputFile) {
         return false;
     }
 
-        // GPX header + namespaces exactly as in your sample
+    // GPX header + namespaces exactly as in your sample
     out << R"(<?xml version="1.0" encoding="UTF-8"?>)"
         << "\n";
     out << R"(<gpx xmlns="http://www.topografix.com/GPX/1/1" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:wptx1="http://www.garmin.com/xmlschemas/WaypointExtension/v1" xmlns:gpxtrx="http://www.garmin.com/xmlschemas/GpxExtensions/v3" xmlns:gpxtpx="http://www.garmin.com/xmlschemas/TrackPointExtension/v2" xmlns:gpxx="http://www.garmin.com/xmlschemas/GpxExtensions/v3" xmlns:trp="http://www.garmin.com/xmlschemas/TripExtensions/v1" xmlns:adv="http://www.garmin.com/xmlschemas/AdventuresExtensions/v1" xmlns:prs="http://www.garmin.com/xmlschemas/PressureExtension/v1" xmlns:tmd="http://www.garmin.com/xmlschemas/TripMetaDataExtensions/v1" xmlns:vptm="http://www.garmin.com/xmlschemas/ViaPointTransportationModeExtensions/v1" xmlns:ctx="http://www.garmin.com/xmlschemas/CreationTimeExtension/v1" xmlns:gpxacc="http://www.garmin.com/xmlschemas/AccelerationExtension/v1" xmlns:gpxpx="http://www.garmin.com/xmlschemas/PowerExtension/v1" xmlns:vidx1="http://www.garmin.com/xmlschemas/VideoExtension/v1" creator="Garmin Desktop App" version="1.1" xsi:schemaLocation="http://www.topografix.com/GPX/1/1 http://www.topografix.com/GPX/1/1/gpx.xsd http://www.garmin.com/xmlschemas/WaypointExtension/v1 http://www8.garmin.com/xmlschemas/WaypointExtensionv1.xsd http://www.garmin.com/xmlschemas/TrackPointExtension/v2 http://www.garmin.com/xmlschemas/TrackPointExtensionv2.xsd http://www.garmin.com/xmlschemas/GpxExtensions/v3 http://www8.garmin.com/xmlschemas/GpxExtensionsv3.xsd http://www.garmin.com/xmlschemas/ActivityExtension/v1 http://www8.garmin.com/xmlschemas/ActivityExtensionv1.xsd http://www.garmin.com/xmlschemas/AdventuresExtensions/v1 http://www8.garmin.com/xmlschemas/AdventuresExtensionv1.xsd http://www.garmin.com/xmlschemas/PressureExtension/v1 http://www8.garmin.com/xmlschemas/PressureExtensionv1.xsd http://www.garmin.com/xmlschemas/TripExtensions/v1 http://www8.garmin.com/xmlschemas/TripExtensionsv1.xsd http://www.garmin.com/xmlschemas/TripMetaDataExtensions/v1 http://www8.garmin.com/xmlschemas/TripMetaDataExtensionsv1.xsd http://www.garmin.com/xmlschemas/ViaPointTransportationModeExtensions/v1 http://www8.garmin.com/xmlschemas/ViaPointTransportationModeExtensionsv1.xsd http://www.garmin.com/xmlschemas/CreationTimeExtension/v1 http://www8.garmin.com/xmlschemas/CreationTimeExtensionsv1.xsd http://www.garmin.com/xmlschemas/AccelerationExtension/v1 http://www8.garmin.com/xmlschemas/AccelerationExtensionv1.xsd http://www.garmin.com/xmlschemas/PowerExtension/v1 http://www8.garmin.com/xmlschemas/PowerExtensionv1.xsd http://www.garmin.com/xmlschemas/VideoExtension/v1 http://www8.garmin.com/xmlschemas/VideoExtensionv1.xsd">)"
@@ -138,9 +169,9 @@ bool GpmfParserWrapper::extractToGpfx(const std::string& outputFile) {
     out << "  <name>" << "HERO13 Black" << "</name>\n";
     out << "  <trkseg>\n";
 
-    for (const auto& tagVariant : tagList_) {
+    for (const auto& tagVariant : tag_list_) {
         std::visit([&](auto* tag) {
-            writeTagToGpfx(tag, out);  // tag is Tag<T>*
+            writeTagToGpx(tag, out);  // tag is Tag<T>*
         }, tagVariant);
     }
 
@@ -151,27 +182,27 @@ bool GpmfParserWrapper::extractToGpfx(const std::string& outputFile) {
     return true;
 }
 
-AVFormatContext* GpmfParserWrapper::openMP4File(size_t* mp4size) {
+void GpmfParserWrapper::openMP4File(size_t* mp4size) {
     AVFormatContext* fmtCtx = nullptr;
     if (avformat_open_input(&fmtCtx, inputFile.c_str(), nullptr, nullptr) < 0) {
         std::cerr << "Failed to open MP4 file: " << inputFile << "\n";
-        return nullptr;
+        return;
     }
 
     if (avformat_find_stream_info(fmtCtx, nullptr) < 0) {
         std::cerr << "Could not find stream info\n";
         avformat_close_input(&fmtCtx);
-        return nullptr;
+        return;
     }
 
     // File size in bytes
     *mp4size = fmtCtx->pb ? avio_size(fmtCtx->pb) : 0;
-    return fmtCtx;
+    format_context_ = fmtCtx;
 }
 
-uint32_t GpmfParserWrapper::getNumberGPMFPayloads(AVFormatContext* fmtCtx)   {
+uint32_t GpmfParserWrapper::getNumberGPMFPayloads()   {
     // Find gpmd track
-
+    const AVFormatContext* fmtCtx = format_context_;
     for (int i = 0; i < fmtCtx->nb_streams; i++) {
         AVStream* st = fmtCtx->streams[i];
         if (st->codecpar->codec_tag == MKTAG('g','p','m','d')) {
@@ -257,7 +288,7 @@ void GpmfParserWrapper::parseGPS5(GPMF_stream& gs, Tag<GPS5Sample>& tag) {
     // Derive sample rate from TSMP or MRTS
     double rate = 0.0;
     // Dummy scale factors (from SCAL tag)
-    Scale scale_;
+    Scale scale_ = gps5Scale();
     scale_.fields = { 10000000.0, 10000000.0, 1000.0, 100.0, 100000.0 };
     /*if (!std::isnan(anchors_.tsmp_period_sec) && anchors_.tsmp_period_sec > 0) {
         rate = 1.0 / anchors_.tsmp_period_sec;
@@ -296,8 +327,8 @@ void GpmfParserWrapper::parseGPS9(GPMF_stream& gs, uint32_t packet_index, uint32
     uint32_t elems  = GPMF_ElementsInStruct(&gs);
     char type       = GPMF_Type(&gs);
 
-    std::vector<GPS9Raw> raw(samples);
-    uint32_t bytes = raw.size() * sizeof(GPS9Raw);
+    std::vector<GPS9Sample> raw(samples);
+    uint32_t bytes = raw.size() * sizeof(GPS9Sample);
     const auto& [fields] = gps9Scale();
 
     if (GPMF_OK == GPMF_FormattedData(&gs, raw.data(), bytes, 0, samples))
@@ -306,15 +337,15 @@ void GpmfParserWrapper::parseGPS9(GPMF_stream& gs, uint32_t packet_index, uint32
 
         for (uint32_t i = 0; i < samples; ++i)
         {
-            const GPS9Raw& r = raw[i];
+            const GPS9Sample& r = raw[i];
 
             double lat     = r.lat     / 1e7;   // degrees
             double lon     = r.lon     / 1e7;   // degrees
             double alt     = r.alt     / 1000.0; // meters
             double speed2D = r.speed2D / 1000.0;  // m/s
             double speed3D = r.speed3D / 100.0;  // m/s
-            double days    = r.days;             // days since 2000
-            double secs    = r.secs    / 1000.0; // seconds since midnight
+            double days    = r.days_since_2000;             // days since 2000
+            double secs    = r.secs_since_midnight / 1000.0; // seconds since midnight
             int16_t dop    = r.dop     / 100.0;  // dimensionless
             int16_t fix    = r.fix;              // fix status
 
@@ -324,7 +355,6 @@ void GpmfParserWrapper::parseGPS9(GPMF_stream& gs, uint32_t packet_index, uint32
                               days, secs, dop, fix};
             auto tag_value = TagValue(packet_index, payload_index, ts, sample,
                 {"deg","deg","m","m/s","m/s","days","s","-","-"});
-            tag_value.gps9ToUnixTimestamp();
 
             gps9Tag_.addValue(tag_value);
 
@@ -387,108 +417,22 @@ void GpmfParserWrapper::parseTag(std::vector<AnyTag> tags_, GPMF_stream& gs, AVS
 void GpmfParserWrapper::extractTags() {
 
     size_t mp4size = 0;
-    AVFormatContext* format_context = openMP4File(&mp4size);
-    if (format_context == nullptr) {
+    openMP4File(&mp4size);
+    if (format_context_ == nullptr) {
         return;
     }
-    getNumberGPMFPayloads(format_context);
-    extractTelemetry(format_context);
+    getNumberGPMFPayloads();
+    extractTelemetry();
 }
 
-std::vector<uint32_t> GpmfParserWrapper::getNextPayload(
-    AVFormatContext* format_context,
-    size_t& payload_size,
-    double& in_time,
-    double& out_time) const
-{
-    std::vector<uint32_t> buffer;
-    payload_size = 0;
-    in_time = 0.0;
-    out_time = 0.0;
-
-    AVPacket* av_packet = av_packet_alloc();
-    if (!av_packet) return buffer;
-
-    // Read the next packet in sequence
-    while (av_read_frame(format_context, av_packet) >= 0)
-    {
-        if (av_packet->stream_index != gpmdStreamIndex)
-        {
-            continue;
-        }
-
-        payload_size = static_cast<size_t>(av_packet->size);
-        if (payload_size % 4 == 0) // must be word-aligned
-        {
-            AVStream* av_stream = format_context->streams[gpmdStreamIndex];
-
-            if (av_packet->pts != AV_NOPTS_VALUE)
-                in_time = av_q2d(av_stream->time_base) * static_cast<double>(av_packet->pts);
-
-            out_time = static_cast<double>(av_packet->pts + av_packet->duration) *
-                       av_q2d(av_stream->time_base);
-
-            size_t words = payload_size / 4;
-            buffer.clear();
-            buffer.resize(words);
-            std::memcpy(buffer.data(), av_packet->data, words * 4);
-            qDebug() << "next payload:" << av_packet->data << " size:" << av_packet->size;
-
-            break;
-
-        }
-    }
-
-    av_packet_unref(av_packet);
-    av_packet_free(&av_packet);
-    return buffer; // empty if EOF or not gpmd
-}
-
-
-std::vector<uint32_t> GpmfParserWrapper::getPayload(AVFormatContext* format_context, size_t& payload_size, double& in_time, double& out_time) const {
-    std::vector<uint32_t> buffer;
-    payload_size = 0;
-    in_time = 0.0;
-    out_time = 0.0;
-
-    AVPacket* av_packet = av_packet_alloc();
-    if (!av_packet) return buffer;
-
-    while (av_read_frame(format_context, av_packet) >= 0) {
-        if (av_packet->stream_index == gpmdStreamIndex) {
-            payload_size = static_cast<size_t>(av_packet->size);
-
-            if (payload_size % 4 != 0) {
-                // Skip this packet, it's not properly word-aligned
-                av_packet_unref(av_packet);
-                continue;
-            }
-            AVStream* av_stream = format_context->streams[gpmdStreamIndex];
-            if (av_packet->pts != AV_NOPTS_VALUE) {
-                in_time = av_q2d(av_stream->time_base) * static_cast<double>(av_packet->pts);
-            }
-            out_time = static_cast<double>(av_packet->pts + av_packet->duration) * av_q2d(av_stream->time_base);
-            // Align to 32-bit words
-            size_t words = payload_size / 4;
-            buffer.resize(words);
-            std::memcpy(buffer.data(), av_packet->data, words * 4);
-            av_packet_unref(av_packet);
-            break;
-        }
-        av_packet_unref(av_packet);
-    }
-    av_packet_free(&av_packet);
-    return buffer;
-}
-
-void GpmfParserWrapper::extractTelemetry(AVFormatContext* format_context)
+void GpmfParserWrapper::extractTelemetry()
 {
 
     AVPacket* pkt = av_packet_alloc();
 
     uint32_t packet_index = 0;
     uint32_t payload_index = 0;
-    while (av_read_frame(format_context, pkt) >= 0)
+    while (av_read_frame(format_context_, pkt) >= 0)
     {
         if (pkt->stream_index == gpmdStreamIndex)
         {
@@ -505,7 +449,6 @@ void GpmfParserWrapper::extractTelemetry(AVFormatContext* format_context)
                         auto ret = GPMF_FindNext(&gs, GPMF_KEY_STREAM, static_cast<GPMF_LEVELS>(GPMF_RECURSE_LEVELS | GPMF_TOLERANT));
                         while (ret == GPMF_OK)
                         {
-
                             if (GPMF_OK == GPMF_SeekToSamples(&gs))
                             {
                                 auto key   = GPMF_Key(&gs);
@@ -558,7 +501,7 @@ void GpmfParserWrapper::extractTelemetry(AVFormatContext* format_context)
         packet_index++;
     }
     av_packet_free(&pkt);
-    avformat_close_input(&format_context);
+    avformat_close_input(&format_context_);
 }
 
 

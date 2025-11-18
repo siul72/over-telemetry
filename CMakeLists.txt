@@ -18,7 +18,11 @@ file(GLOB_RECURSE SRC_FILES
 )
 
 add_executable(OverTelemetry ${SRC_FILES}
-        src/enterprise/TagFactory.h)
+        src/enterprise/TagFactory.h
+        src/enterprise/Common.h
+        src/enterprise/GPS9Sample.h
+        src/enterprise/scale.h
+)
 
 target_include_directories(OverTelemetry PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src
