@@ -1,11 +1,10 @@
-//
-// Created by lukit on 11/18/25.
-//
 
 #ifndef OVERTELEMETRY_COMMON_H
 #define OVERTELEMETRY_COMMON_H
 
 #include <QObject>
+#include <QVariant>  // not just forward declaration
+#include <unordered_map>
 
 struct TelemetryKeyHelper {
     Q_GADGET

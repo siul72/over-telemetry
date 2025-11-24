@@ -14,8 +14,8 @@ struct Vec3;
 struct GPS5Sample;
 
 
-template <typename T>
-class TagValue {
+template <typename T> class TagValue {
+
     double timestamp_;
     std::time_t unix_timestamp_{};
     T value_;
@@ -61,11 +61,9 @@ public:
     // ✅ Example of gps9ToUnixTimestamp inline
     [[nodiscard]] double gps9ToUnixTimestamp() const {
         if constexpr (std::is_same_v<T, GPS9Sample>) {
-            // Convert days + seconds into a Unix timestamp
-            // (adjust epoch offset as needed)
-            constexpr int days_to_unix_epoch = 7305; // days between 2000-01-01 and 1970-01-01
-            return (value_.days_since_2000 + days_to_unix_epoch) * 86400.0
-                   + value_.secs_since_midnight;
+            constexpr int days_to_unix_epoch = 10957; // days between 2000-01-01 and 1970-01-01
+            constexpr double seconds_in_a_day = 86400.0;
+            return (value_.days_since_2000 + days_to_unix_epoch) * seconds_in_a_day + value_.secs_since_midnight;
         } else {
             return 0.0;
         }

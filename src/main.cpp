@@ -5,6 +5,8 @@
 #include <QCommandLineParser>
 #include <qfileinfo.h>
 
+#include "layout/OverlayRender.h"
+#include "media_container/MediaContainer.h"
 #include "overlay/VideoOverlay.h"
 #include "parser/GpmfParserWrapper.h"
 
@@ -14,13 +16,16 @@ int main(int argc, char *argv[]) {
     parser.setApplicationDescription("OverTelemetry Console Tool");
     parser.addHelpOption();
 
-    QCommandLineOption inputOpt({"i", "input"}, "Input file (.mp4, .csv, .gpx)", "file");
-    QCommandLineOption outputOpt({"o", "output"}, "Output formats (csv,gpx,mp4)", "formats");
+    const QCommandLineOption inputOpt({"i", "input"}, "Input file (.mp4, .csv, .gpx)", "file");
+    const QCommandLineOption outputOpt({"o", "output"}, "Output formats (csv,gpx,mp4)", "formats");
+    const QCommandLineOption testOpt("test", "Run overlay test pipeline");
 
+    parser.addOption(testOpt);
     parser.addOption(inputOpt);
     parser.addOption(outputOpt);
     parser.process(app);
 
+    bool runTest = parser.isSet(testOpt);
     // Input is mandatory
     if (!parser.isSet(inputOpt)) {
         qCritical("No input file specified. Use --input <file>");
@@ -46,8 +51,8 @@ int main(int argc, char *argv[]) {
     for (const QString& out : outputs) {
         QString ext_output = QFileInfo(out).suffix().toLower();
         if (ext_input == "mp4") {
-            if (ext_output != "csv" && ext_output != "gpx") {
-                qCritical("For mp4 input, only csv or gpx outputs are allowed.");
+            if (ext_output != "csv" && ext_output != "gpx" && ext_output != "mp4") {
+                qCritical("For mp4 input, only csv, gpx or mp4 outputs are allowed.");
                 return 1;
             }
         } else if (ext_input == "csv" || ext_input == "gpx") {
@@ -62,23 +67,32 @@ int main(int argc, char *argv[]) {
     {
 
         auto& gpmf = GpmfParserWrapper::getInstance(inputFile.toStdString());
-        for (const QString& out : outputs) {
-            QString ext = QFileInfo(out).suffix().toLower();
+        for (const QString& output_file : outputs) {
+            QString output_extension = QFileInfo(output_file).suffix().toLower();
 
-            if (ext == "csv") {
-                if (!gpmf.extractToCsv(out.toStdString())) {
+            if (output_extension == "csv") {
+                if (!gpmf.extractToCsv(output_file.toStdString())) {
                     qWarning("Failed to export CSV");
                 }
-            } else if (ext == "gpx") {
-                if (!gpmf.extractToGpx(out.toStdString())) {
+            } else if (output_extension == "gpx") {
+                if (!gpmf.extractToGpx(output_file.toStdString())) {
                     qWarning("Failed to export GPX");
                 }
-            } else if (ext == "mp4") {
+            } else if (output_extension == "mp4") {
+
+                if (runTest) {
+                    // Call your test pipeline method
+
+                    return OverlayRender::runOverlayTestH264New(inputFile.toStdString(),
+                                          output_file.isEmpty() ? "output_test.mp4" : output_file.toStdString());
+                }
+                OverlayRender overlay_render(output_file, nullptr, &app);
                 VideoOverlay video_overlay(inputFile, &app);
-                // 2. Probe video properties (frame rate, duration, resolution)
-                VideoInfo info = video_overlay.probeVideo();
+                video_overlay.buildTimeline();
+
+                overlay_render.render(video_overlay.timeline());
             } else {
-                qCritical("Unsupported output format: %s", qPrintable(ext));
+                qCritical("Unsupported output format: %s", qPrintable(output_extension));
                 return 1;
             }
         }

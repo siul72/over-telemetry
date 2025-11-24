@@ -6,6 +6,7 @@
 #include <QDateTime>
 
 #include "enterprise/scale.h"
+#include "overlay/VideoInfo.h"
 
 inline Scale gps5Scale() {
     return Scale{ 10000000.0, 10000000.0, 1000.0, 100.0, 1.0 };
@@ -20,7 +21,7 @@ inline Scale gps9Scale()
                     10000000.0, // lat
                     10000000.0, // lon
                     1000.0,    // alt
-                    100.0,     // speed2D
+                    1000.0,     // speed2D
                     100.0,     // speed3D
                     1.0,       // days
                     1000.0,    // secs
@@ -30,7 +31,7 @@ inline Scale gps9Scale()
     };
 }
 
-GpmfParserWrapper::GpmfParserWrapper(std::string  inputFile) : format_context_(nullptr), gpmdStreamIndex(0),
+GpmfParserWrapper::GpmfParserWrapper(std::string  inputFile) : format_context_(nullptr), gpmd_stream_index_(0),
                                                                inputFile(std::move(inputFile)),
                                                                gps9Tag_("GPS9", /*timebase*/ 0.0, /*samplerate*/ 10)
 {
@@ -79,10 +80,7 @@ template <typename T> bool GpmfParserWrapper::writeTagToCsv(const Tag<T>* tag, c
 
 bool GpmfParserWrapper::extractToCsv(const std::string& outputDir) {
     // Get all telemetry tags
-    if (tag_list_.empty()) {
-        this->extractTags();
-    }
-
+    this->extractTags();
 
     // For each tag, create a CSV file in outputDir
     for (const auto& tagVariant : tag_list_) {
@@ -137,9 +135,7 @@ template <> bool GpmfParserWrapper::writeTagToGpx<GPS9Sample>(const Tag<GPS9Samp
 
 bool GpmfParserWrapper::extractToGpx(const std::string& outputFile) {
     // Get all telemetry tags
-    if (tag_list_.empty()) {
-        this->extractTags();
-    }
+    this->extractTags();
 
     std::ofstream out(outputFile);
     if (!out.is_open()) {
@@ -182,7 +178,7 @@ bool GpmfParserWrapper::extractToGpx(const std::string& outputFile) {
     return true;
 }
 
-void GpmfParserWrapper::openMP4File(size_t* mp4size) {
+void GpmfParserWrapper::openMP4File() {
     AVFormatContext* fmtCtx = nullptr;
     if (avformat_open_input(&fmtCtx, inputFile.c_str(), nullptr, nullptr) < 0) {
         std::cerr << "Failed to open MP4 file: " << inputFile << "\n";
@@ -195,8 +191,7 @@ void GpmfParserWrapper::openMP4File(size_t* mp4size) {
         return;
     }
 
-    // File size in bytes
-    *mp4size = fmtCtx->pb ? avio_size(fmtCtx->pb) : 0;
+    video_info_.init(fmtCtx);
     format_context_ = fmtCtx;
 }
 
@@ -206,18 +201,18 @@ uint32_t GpmfParserWrapper::getNumberGPMFPayloads()   {
     for (int i = 0; i < fmtCtx->nb_streams; i++) {
         AVStream* st = fmtCtx->streams[i];
         if (st->codecpar->codec_tag == MKTAG('g','p','m','d')) {
-            gpmdStreamIndex = i;
+            gpmd_stream_index_ = i;
             break;
         }
     }
 
-    if (gpmdStreamIndex < 0) {
+    if (gpmd_stream_index_ < 0) {
         std::cerr << "No gpmd track found\n";
         return 0;
     }
 
     // Number of packets in gpmd stream
-    return fmtCtx->streams[gpmdStreamIndex]->nb_frames;
+    return fmtCtx->streams[gpmd_stream_index_]->nb_frames;
 }
 
 inline bool isLittleEndian() {
@@ -327,27 +322,26 @@ void GpmfParserWrapper::parseGPS9(GPMF_stream& gs, uint32_t packet_index, uint32
     uint32_t elems  = GPMF_ElementsInStruct(&gs);
     char type       = GPMF_Type(&gs);
 
-    std::vector<GPS9Sample> raw(samples);
-    uint32_t bytes = raw.size() * sizeof(GPS9Sample);
+    std::vector<GPS9Raw> raw(samples);
+    uint32_t bytes = raw.size() * sizeof(GPS9Raw);
     const auto& [fields] = gps9Scale();
 
     if (GPMF_OK == GPMF_FormattedData(&gs, raw.data(), bytes, 0, samples))
     {
-        //double t_delta = (rate > 0.0) ? 1.0 / rate : 0.0;
 
         for (uint32_t i = 0; i < samples; ++i)
         {
-            const GPS9Sample& r = raw[i];
+            const GPS9Raw& r = raw[i];
 
-            double lat     = r.lat     / 1e7;   // degrees
-            double lon     = r.lon     / 1e7;   // degrees
-            double alt     = r.alt     / 1000.0; // meters
-            double speed2D = r.speed2D / 1000.0;  // m/s
-            double speed3D = r.speed3D / 100.0;  // m/s
-            double days    = r.days_since_2000;             // days since 2000
-            double secs    = r.secs_since_midnight / 1000.0; // seconds since midnight
-            int16_t dop    = r.dop     / 100.0;  // dimensionless
-            int16_t fix    = r.fix;              // fix status
+            const double lat     = r.lat     / fields[0];   // degrees
+            const double lon     = r.lon     / fields[1];   // degrees
+            const double alt     = r.alt     / fields[2]; // meters
+            const double speed2D = r.speed2D / fields[3];  // m/s
+            const double speed3D = r.speed3D / fields[4];  // m/s
+            const double days    = r.days_since_2000;             // days since 2000
+            const double secs    = r.secs_since_midnight / fields[6]; // seconds since midnight
+            const int16_t dop    = r.dop;  // dimensionless
+            const int16_t fix    = r.fix;              // fix status
 
 
             const double ts = i ; // or anchors_.gpsu_epoch_sec + i * t_delta
@@ -417,7 +411,13 @@ void GpmfParserWrapper::parseTag(std::vector<AnyTag> tags_, GPMF_stream& gs, AVS
 void GpmfParserWrapper::extractTags() {
 
     size_t mp4size = 0;
-    openMP4File(&mp4size);
+
+    if (!isEmpty())
+    {
+        return;
+    }
+
+    openMP4File();
     if (format_context_ == nullptr) {
         return;
     }
@@ -434,7 +434,7 @@ void GpmfParserWrapper::extractTelemetry()
     uint32_t payload_index = 0;
     while (av_read_frame(format_context_, pkt) >= 0)
     {
-        if (pkt->stream_index == gpmdStreamIndex)
+        if (pkt->stream_index == gpmd_stream_index_)
         {
 
             size_t payload_size = pkt->size;
@@ -503,6 +503,27 @@ void GpmfParserWrapper::extractTelemetry()
     av_packet_free(&pkt);
     avformat_close_input(&format_context_);
 }
+
+bool GpmfParserWrapper::isEmpty() const {
+    if (tag_list_.empty()) {
+        return true;
+    }
+
+    for (const auto& tagVariant : tag_list_) {
+        bool is_tag_empty = std::visit(
+            [](auto& tag) -> bool {
+              return tag->isEmpty();
+            },
+            tagVariant);
+
+        if (!is_tag_empty) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
 
 
 

@@ -20,7 +20,7 @@ extern "C" {
 
 #include "enterprise/TagFactory.h"
 #include "enterprise/Tag.h"
-
+#include "overlay/VideoInfo.h"
 
 // --- Utility helpers ---
 using AnyTag = std::variant<
@@ -65,6 +65,15 @@ static inline std::string sampleTypeToString(GPMF_SampleType type) {
 class GpmfParserWrapper {
 
     public:
+        ~GpmfParserWrapper()
+        {
+            if (format_context_ != nullptr)
+            {
+                avformat_close_input(&format_context_);
+            }
+        }
+
+
         static GpmfParserWrapper& getInstance(const std::string& inputFile = "") {
             static std::unique_ptr<GpmfParserWrapper> instance;
             if (!instance) {
@@ -89,20 +98,30 @@ class GpmfParserWrapper {
         void parseTag(std::vector<AnyTag> tags, GPMF_stream& gs, AVStream* av_stream , const std::string& fourcc, std::vector<int32_t>& mrt_offsets, std::vector<std::uint64_t>& pmts_values);
         void extractTags();
 
-        [[nodiscard]] AVFormatContext* getFormatContext() const { return format_context_;}
+        [[nodiscard]] AVFormatContext* getFormatContext()
+        {
+            if (format_context_ == nullptr)
+            {
+                openMP4File();
+            }
+            return format_context_;
+        }
+
         [[nodiscard]] std::vector<TagVariantPtr> getTagList() const {return tag_list_;}
+        [[nodiscard]] int getGpmdStreamIndex() const {return gpmd_stream_index_;}
+        [[nodiscard]] VideoInfo getVideoInfo() const { return video_info_;}
 
     private:
 
     // Private constructor
     explicit GpmfParserWrapper(std::string inputFile);
+    VideoInfo video_info_;
+
 
     AVFormatContext* format_context_;
-    int gpmdStreamIndex;
+    int gpmd_stream_index_;
     std::string inputFile;
-
     Tag<GPS9Sample> gps9Tag_;
-
     std::vector<TagVariantPtr> tag_list_;
 
     void parseMRTS(GPMF_stream& gs, std::vector<int32_t>& mrt_offsets);
@@ -110,9 +129,10 @@ class GpmfParserWrapper {
     void parseGPS5(GPMF_stream& gs, Tag<GPS5Sample>& tag);
     void parseGPS9(GPMF_stream& gs, uint32_t packet_index, uint32_t payload_index);
 
-    void openMP4File(size_t* mp4size);
+    void openMP4File();
     uint32_t getNumberGPMFPayloads();
     void extractTelemetry();
+    [[nodiscard]] bool isEmpty() const;
     template <class T> bool writeTagToGpx(const Tag<T>* tag, std::ofstream& out);
     template <class T> bool writeTagToCsv(const Tag<T>* tag, const std::string& outputDir);
 };

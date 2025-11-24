@@ -8,7 +8,7 @@ set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTOUIC ON)
 set(CMAKE_AUTORCC ON)
 
-find_package(Qt6 REQUIRED COMPONENTS Core Test)
+find_package(Qt6 REQUIRED COMPONENTS Core Test Xml)
 
 enable_testing()
 
@@ -22,6 +22,16 @@ add_executable(OverTelemetry ${SRC_FILES}
         src/enterprise/Common.h
         src/enterprise/GPS9Sample.h
         src/enterprise/scale.h
+        src/overlay/VideoInfo.cpp
+        src/overlay/VideoInfo.h
+        src/layout/OverlayWidget.h
+        src/layout/OverlayRender.cpp
+        src/layout/OverlayRender.h
+        src/layout/LayoutCommon.h
+        src/layout/LayoutHelps.cpp
+        src/layout/LayoutHelps.h
+        src/media_container/MediaContainer.cpp
+        src/media_container/MediaContainer.h
 )
 
 target_include_directories(OverTelemetry PRIVATE
@@ -35,19 +45,29 @@ pkg_check_modules(FFMPEG REQUIRED IMPORTED_TARGET
         libavutil
         libswscale
 )
+
+find_package(Freetype REQUIRED)
+
 target_include_directories(OverTelemetry PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src
         /usr/local/include/gpmf-parser
         /usr/local/include/gpmf-parser/demo
         ${GPMF_INCLUDE_DIRS}
+        ${FREETYPE_INCLUDE_DIRS}
+
 )
 
 target_link_libraries(OverTelemetry
         PRIVATE
         ${GPMF_LIBRARIES}
+
         PkgConfig::FFMPEG
         gpmf-parser
         Qt6::Core
+        Qt6::Xml
+        ${FREETYPE_LIBRARIES}
 )
+
 # Add tests separately
 add_subdirectory(tests)
+

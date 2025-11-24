@@ -1,7 +1,3 @@
-//
-// Created by lukit on 11/18/25.
-//
-
 #ifndef OVERTELEMETRY_GPS9SAMPLE_H
 #define OVERTELEMETRY_GPS9SAMPLE_H
 
@@ -22,6 +18,18 @@ struct GPS9Sample {
     double speed3D;   // raw 3D speed
     double days_since_2000;      // days since 2000-01-01
     double secs_since_midnight;      // seconds since midnight
+    int16_t dop;       // dilution of precision
+    int16_t fix;       // fix status
+};
+
+struct GPS9Raw {
+    int32_t lat;       // raw latitude
+    int32_t lon;       // raw longitude
+    int32_t alt;       // raw altitude
+    int32_t speed2D;   // raw 2D speed
+    int32_t speed3D;   // raw 3D speed
+    int32_t days_since_2000;      // days since 2000-01-01
+    int32_t secs_since_midnight;      // seconds since midnight
     int16_t dop;       // dilution of precision
     int16_t fix;       // fix status
 };

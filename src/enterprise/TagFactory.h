@@ -1,6 +1,6 @@
 
-#ifndef OVERTELEMETRY_COMMON_H
-#define OVERTELEMETRY_COMMON_H
+#ifndef OVERTELEMETRY_TAG_FACTORY_H
+#define OVERTELEMETRY_TAG_FACTORY_H
 #include <GPMF_common.h>
 #include <GPMF_parser.h>
 #include "Tag.h"
@@ -28,4 +28,4 @@ struct GPS5Sample {
 };
 
 
-#endif //OVERTELEMETRY_COMMON_H
+#endif //OVERTELEMETRY_TAG_FACTORY_H

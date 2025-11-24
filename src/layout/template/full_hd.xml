@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<layout>
+    <widget type="position" visible="true" x="250" y="450" width="500" height="80" position="top">
+        <name>POSITION</name>
+        <margin>20</margin> <padding>5</padding> <text-shadow>3</text-shadow>
+        <background-color>#00000066</background-color>
+        <icon>:/icons/speed.png</icon>
+    </widget>
+
+    <widget type="grade" visible="true" x="250" y="450" width="400" height="80" position="left" align="vertical">
+        <name>PENTE</name>
+        <margin>20</margin> <padding>5</padding> <text-shadow>3</text-shadow>
+    </widget>
+
+    <widget type="speed" visible="true" x="250" y="450" width="400" height="80" position="left" align="vertical">
+        <name>VITESSE</name>
+        <margin>20</margin> <padding>10</padding> <padding>5</padding> <unit>kph</unit> <text-shadow>3</text-shadow>
+    </widget>
+
+    <widget type="elevation" visible="true" x="250" y="450" width="400" height="80" position="left" align="vertical">
+        <name>ALTITUDE</name>
+        <margin>20</margin> <padding>5</padding> <unit>m</unit>
+        <text-shadow>3</text-shadow>
+    </widget>
+
+    <widget type="time" visible="true" x="250" y="450" width="400" height="80" position="right" align="vertical">
+        <name>HEURE</name>
+        <margin>20</margin> <padding>5</padding> <text-shadow>3</text-shadow>
+    </widget>
+
+    <widget type="date" visible="true" x="250" y="450" width="400" height="80" position="right" align="vertical">
+        <name>DATE</name> <margin>20</margin> <padding>5</padding> <format>%d-%m-%Y</format>
+        <text-shadow>3</text-shadow>
+    </widget>
+
+    <widget type="duration" visible="true" x="250" y="450" width="400" height="80" position="right" align="vertical">
+        <name>DUREE</name> <margin>20</margin> <padding>5</padding> <text-shadow>3</text-shadow>
+    </widget>
+
+    <widget type="cadence" visible="true" x="250" y="450" width="400" height="80" position="left" align="vertical">
+        <name>CADENCE</name> <margin>20</margin> <padding>5</padding> <text-shadow>3</text-shadow>
+    </widget>
+
+    <widget type="heartrate" visible="true" x="250" y="450" width="400" height="80" position="left" align="vertical">
+        <name>FREQ. CARDIAQUE</name>
+        <margin>20</margin> <padding>5</padding> <text-shadow>3</text-shadow>
+    </widget>
+
+    <widget type="distance" visible="true" x="250" y="450" width="400" height="80" position="bottom" align="horizontal">
+        <name>DISTANCE</name>
+        <margin>20</margin> <padding>5</padding> <unit>km</unit> <text-shadow>3</text-shadow>
+    </widget>
+
+    <widget type="avgspeed" visible="true" x="250" y="450" width="400" height="80" position="bottom" align="horizontal">
+        <name>MOYENNE</name> <margin>20</margin> <padding>5</padding> <unit>kph</unit> <text-shadow>3</text-shadow>
+    </widget>
+
+    <widget type="maxspeed" visible="true" x="250" y="450" width="400" height="80" position="bottom" align="horizontal">
+        <name>VITESSE MAX.</name> <margin>20</margin> <padding>5</padding> <unit>kph</unit>
+        <text-shadow>3</text-shadow>
+    </widget>
+
+    <widget type="temperature" visible="true" x="250" y="450" width="400" height="80" position="bottom" align="horizontal">
+        <name>TEMPERATURE</name>
+        <margin>20</margin> <padding>5</padding> <unit>celsius</unit>
+        <text-shadow>3</text-shadow>
+    </widget>
+
+    <widget type="gpx" visible="true" x="700" y="300" width="400" height="400" position="none" display="false">
+        <margin>20</margin>
+        <padding>5</padding> <text-shadow>0</text-shadow> <border>6</border> <border-color>#000000ff</border-color>
+        <background-color>#00000066</background-color>
+    </widget>
+
+    <track x="500" y="350" width="320" height="400" position="none">
+        <border>6</border> <border-color>#000000ff</border-color>
+        <background-color>#00000066</background-color>
+    </track>
+
+    <map x="850" y="350" position="none" display="true">
+        <source>1</source> <zoom>12</zoom> <factor>2.0</factor>
+        <border>6</border> <border-color>#000000ff</border-color>
+    </map>
+
+    <map position="top-right" display="false">
+        <source>1</source> <zoom>12</zoom> <factor>2.0</factor> <margin>20</margin>
+    </map>
+</layout>
+
