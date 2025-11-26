@@ -32,6 +32,14 @@ add_executable(OverTelemetry ${SRC_FILES}
         src/layout/LayoutHelps.h
         src/media_container/MediaContainer.cpp
         src/media_container/MediaContainer.h
+        src/media_container/CodecInit.h
+        src/media_container/CodecInit.cpp
+        src/overlay/OverlayPipeline.cpp
+        src/overlay/OverlayPipeline.h
+        src/media_container/FrameScaler.cpp
+        src/media_container/FrameScaler.h
+        src/media_container/FrameDecimator.cpp
+        src/media_container/FrameDecimator.h
 )
 
 target_include_directories(OverTelemetry PRIVATE
@@ -44,6 +52,7 @@ pkg_check_modules(FFMPEG REQUIRED IMPORTED_TARGET
         libavcodec
         libavutil
         libswscale
+        libavfilter
 )
 
 find_package(Freetype REQUIRED)

@@ -12,6 +12,8 @@ class LayoutHelps
 {
     public:
     static TelemetryKeyHelper::TelemetryKey mapWidgetTypeToKey(WidgetType type);
+    static QString escapeForDrawtext(const QString& s);
+    static QString resolveFontFile(const QString& family);
 };
 
 

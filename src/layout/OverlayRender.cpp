@@ -309,20 +309,6 @@ OverlayIcon OverlayRender::loadImageFFmpeg(const std::string& path) {
     return img;
 }
 
-OverlayRender::OverlayRender(const QString& ouput_file, QString xmlLayoutTemplate, QObject* parent) : QObject(parent),
-    xml_file_path(std::move(xmlLayoutTemplate)),
-    style(RectStyle::FillAndBorder), output_file_(ouput_file)
-{
-    if (FT_Init_FreeType(&ftLibrary)) {
-        throw std::runtime_error("Could not init FreeType library");
-    }
-    if (FT_New_Face(ftLibrary, "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 0, &fontFace)) {
-        throw std::runtime_error("Could not open font");
-    }
-    parseLayout();
-
-}
-
 void OverlayRender::initEncoder(const AVCodecContext* inCodecCtx)
 {
     // 1. Allocate output context
@@ -421,6 +407,90 @@ void OverlayRender::closeEncoder()
 
 }
 
+void OverlayRender::printProgressBar(const int64_t current, const int64_t total, const QElapsedTimer &timer) {
+    const int64_t barWidth = 50;
+
+    const double progress = (total > 0) ? static_cast<double>(current) / total : 0.0;
+
+    const int pos = static_cast<int>(barWidth * progress);
+
+
+    const qint64 elapsed = timer.elapsed() / 1000; // seconds
+    const double fps = (elapsed > 0) ? static_cast<double>(current) / elapsed : 0.0;
+    const int remaining = (fps > 0.0) ? static_cast<int>((total - current) / fps) : 0;
+
+    // ANSI color codes
+    const char* green  = "\033[32m";
+    const char* yellow = "\033[33m";
+    const char* red    = "\033[31m";
+    const char* reset  = "\033[0m";
+
+    // Format elapsed and ETA
+    const int elapsedMinutes = elapsed / 60;
+    const int elapsedSeconds = elapsed % 60;
+    const int etaMinutes     = remaining / 60;
+    const int etaSeconds     = remaining % 60;
+
+    // Erase line and overwrite
+    printf("\033[2K\r%s[", green);
+    for (int i = 0; i < barWidth; ++i) {
+        if (i < pos) printf("#");
+        else if (i == pos) printf(">");
+        else printf(".");
+    }
+    printf("]%s %3d%% ", reset, static_cast<int>(progress * 100.0));
+    // Elapsed in yellow
+    if (elapsed >= 60)
+        printf("%sElapsed:%s %dm %ds ", yellow, reset, elapsedMinutes, elapsedSeconds);
+    else
+        printf("%sElapsed:%s %ds ", yellow, reset, static_cast<int>(elapsed));
+    if (remaining >= 60)
+        printf("%sETA:%s %dm %ds ", red, reset, etaMinutes, etaSeconds);
+    else
+        printf("%sETA:%s %ds ", red, reset, remaining);
+    // FPS in green
+    printf("%sFPS:%s %.2f", green, reset, fps);
+    fflush(stdout);
+}
+
+void OverlayRender::rgbToYuv(uint8_t R, uint8_t G, uint8_t B,
+                             uint8_t& Y, uint8_t& U, uint8_t& V) {
+    Y = static_cast<uint8_t>(0.299 * R + 0.587 * G + 0.114 * B);
+    U = static_cast<uint8_t>(-0.169 * R - 0.331 * G + 0.5 * B + 128);
+    V = static_cast<uint8_t>(0.5 * R - 0.419 * G - 0.081 * B + 128);
+}
+
+void OverlayRender::parseHexColor(const std::string& hex,
+                                  uint8_t& R, uint8_t& G, uint8_t& B) {
+    if (hex.size() != 7 || hex[0] != '#')
+        throw std::runtime_error("Invalid hex color format");
+
+    unsigned int rgb;
+    std::stringstream ss;
+    ss << std::hex << hex.substr(1);
+    ss >> rgb;
+
+    R = (rgb >> 16) & 0xFF;
+    G = (rgb >> 8) & 0xFF;
+    B = rgb & 0xFF;
+}
+
+
+OverlayRender::OverlayRender(const QString& ouput_file, QString xmlLayoutTemplate, QObject* parent) : QObject(parent),
+    xml_file_path(std::move(xmlLayoutTemplate)),
+    style(RectStyle::FillAndBorder), output_file_(ouput_file)
+{
+    if (FT_Init_FreeType(&ftLibrary)) {
+        throw std::runtime_error("Could not init FreeType library");
+    }
+    if (FT_New_Face(ftLibrary, "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 0, &fontFace)) {
+        throw std::runtime_error("Could not open font");
+    }
+    parseLayout();
+
+}
+
+
 void OverlayRender::render(const QMap<double, TelemetryFrame> & telemetry_timeline)
 {
 
@@ -476,18 +546,32 @@ void OverlayRender::render(const QMap<double, TelemetryFrame> & telemetry_timeli
 
 }
 
-// Dummy overlay for testing
-void OverlayRender::overlayPlacement(const AVFrame* frame) {
-    // Paint a red square in the top-left corner
-    for (int y = 0; y < 50; ++y) {
-        for (int x = 0; x < 50; ++x) {
-            frame->data[0][y * frame->linesize[0] + x] = 255; // Y plane
-        }
+int OverlayRender::renderPreviewTest(const RenderMode render_mode, const VideoCodec video_codec, const QString& inputFile, const QString& outputFile)
+{
+    MediaContainer container{};
+    // --- Open source ---
+    if (!container.openSource(inputFile)) {
+        throw std::runtime_error("Could not open input file");
     }
+
+    container.initOutput(render_mode, video_codec, outputFile);
+
+    AVPacket* pkt = av_packet_alloc();
+    int64_t frameIndex = 0;
+    const int64_t totalFrames = container.videoInStream()->nb_frames; // or duration * fps
+    QElapsedTimer timer;
+    timer.start();
+
+    while (av_read_frame(container.inputCtx(), pkt) >= 0) {
+        container.handlePacket(pkt, frameIndex);
+        printProgressBar(frameIndex, totalFrames, timer);
+    }
+    av_packet_free(&pkt);
+    container.finalize();
+    return 0;
 }
 
-
-int OverlayRender::runOverlayTestH264New(const std::string& inputFile, const std::string& outputFile)
+int OverlayRender::runOverlayFinalTest(VideoCodec video_codec, const std::string& inputFile, const std::string& outputFile)
 {
     MediaContainer container{};
 
@@ -498,7 +582,7 @@ int OverlayRender::runOverlayTestH264New(const std::string& inputFile, const std
 
     // --- Init output ---
     const QString out_file = outputFile.empty() ? "output_test.mp4" : QString::fromStdString(outputFile);
-    container.initOutput(out_file);
+    container.initOutput(RenderMode::Export, video_codec, out_file);
 
     // --- Processing loop ---
     AVPacket* pkt = av_packet_alloc();
@@ -556,7 +640,7 @@ int OverlayRender::runOverlayTestH264(const std::string& inputFile,
             throw std::runtime_error("Could not open software decoder");
     }
 
-    //probeInputStream(inCodecCtx, inStream);
+    //probeStream(inCodecCtx, inStream);
 
     // --- Find audio stream ---
     int audioStreamIndex = av_find_best_stream(inFmtCtx, AVMEDIA_TYPE_AUDIO, -1, -1, nullptr, 0);
@@ -602,8 +686,8 @@ int OverlayRender::runOverlayTestH264(const std::string& inputFile,
 
                     // PTS handling: rescale from input to output time_base
                     int64_t dstPts = (frame->pts != AV_NOPTS_VALUE)
-                        ? av_rescale_q(frame->pts, inStream->time_base, outCodecCtx->time_base)
-                        : frameIndex;
+                                         ? av_rescale_q(frame->pts, inStream->time_base, outCodecCtx->time_base)
+                                         : frameIndex;
                     frame->pts = dstPts;
 
                     if (frameIndex == 0) frame->pict_type = AV_PICTURE_TYPE_I;
@@ -676,73 +760,14 @@ int OverlayRender::runOverlayTestH264(const std::string& inputFile,
     return 0;
 }
 
-void OverlayRender::printProgressBar(const int64_t current, const int64_t total, const QElapsedTimer &timer) {
-    const int64_t barWidth = 50;
-
-    const double progress = (total > 0) ? static_cast<double>(current) / total : 0.0;
-
-    const int pos = static_cast<int>(barWidth * progress);
-
-
-    const qint64 elapsed = timer.elapsed() / 1000; // seconds
-    const double fps = (elapsed > 0) ? static_cast<double>(current) / elapsed : 0.0;
-    const int remaining = (fps > 0.0) ? static_cast<int>((total - current) / fps) : 0;
-
-    // ANSI color codes
-    const char* green  = "\033[32m";
-    const char* yellow = "\033[33m";
-    const char* red    = "\033[31m";
-    const char* reset  = "\033[0m";
-
-    // Format elapsed and ETA
-    const int elapsedMinutes = elapsed / 60;
-    const int elapsedSeconds = elapsed % 60;
-    const int etaMinutes     = remaining / 60;
-    const int etaSeconds     = remaining % 60;
-
-    // Erase line and overwrite
-    printf("\033[2K\r%s[", green);
-    for (int i = 0; i < barWidth; ++i) {
-        if (i < pos) printf("#");
-        else if (i == pos) printf(">");
-        else printf(".");
+// Dummy overlay for testing
+void OverlayRender::overlayPlacement(const AVFrame* frame) {
+    // Paint a red square in the top-left corner
+    for (int y = 0; y < 50; ++y) {
+        for (int x = 0; x < 50; ++x) {
+            frame->data[0][y * frame->linesize[0] + x] = 255; // Y plane
+        }
     }
-    printf("]%s %3d%% ", reset, static_cast<int>(progress * 100.0));
-    // Elapsed in yellow
-    if (elapsed >= 60)
-        printf("%sElapsed:%s %dm %ds ", yellow, reset, elapsedMinutes, elapsedSeconds);
-    else
-        printf("%sElapsed:%s %ds ", yellow, reset, static_cast<int>(elapsed));
-    if (remaining >= 60)
-        printf("%sETA:%s %dm %ds ", red, reset, etaMinutes, etaSeconds);
-    else
-        printf("%sETA:%s %ds ", red, reset, remaining);
-    // FPS in green
-    printf("%sFPS:%s %.2f", green, reset, fps);
-    fflush(stdout);
-}
-
-
-void OverlayRender::rgbToYuv(uint8_t R, uint8_t G, uint8_t B,
-                             uint8_t& Y, uint8_t& U, uint8_t& V) {
-    Y = static_cast<uint8_t>(0.299 * R + 0.587 * G + 0.114 * B);
-    U = static_cast<uint8_t>(-0.169 * R - 0.331 * G + 0.5 * B + 128);
-    V = static_cast<uint8_t>(0.5 * R - 0.419 * G - 0.081 * B + 128);
-}
-
-void OverlayRender::parseHexColor(const std::string& hex,
-                                  uint8_t& R, uint8_t& G, uint8_t& B) {
-    if (hex.size() != 7 || hex[0] != '#')
-        throw std::runtime_error("Invalid hex color format");
-
-    unsigned int rgb;
-    std::stringstream ss;
-    ss << std::hex << hex.substr(1);
-    ss >> rgb;
-
-    R = (rgb >> 16) & 0xFF;
-    G = (rgb >> 8) & 0xFF;
-    B = rgb & 0xFF;
 }
 void OverlayRender::drawSolidSquare(AVFrame* frame,
                                     const std::string& hexColor,

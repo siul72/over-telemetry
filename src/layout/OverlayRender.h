@@ -4,6 +4,7 @@
 
 #ifndef OVERTELEMETRY_OVERLAYRENDER_H
 #define OVERTELEMETRY_OVERLAYRENDER_H
+#include "media_container/CodecInit.h"
 #include "overlay/VideoOverlay.h"
 
 extern "C" {
@@ -60,7 +61,8 @@ class OverlayRender final : public QObject
 public:
     explicit OverlayRender(const QString& output_file, QString  xmlLayoutTemplate, QObject* parent = nullptr);
     void render(const QMap<double, std::unordered_map<TelemetryKeyHelper::TelemetryKey, QVariant>>& telemetry_timeline);
-    static int runOverlayTestH264New(const std::string& inputFile, const std::string& outputFile);
+    static int renderPreviewTest(RenderMode render_mode, VideoCodec video_codec, const QString& inputFile, const QString& outputFile);
+    static int runOverlayFinalTest(VideoCodec video_codec, const std::string& inputFile, const std::string& outputFile);
     static int runOverlayTestH264(const std::string& inputFile, const std::string& outputFile);
     static void overlayPlacement(const AVFrame* frame);
     static void drawSolidSquare(AVFrame* frame, const std::string& hexColor, int squareSize, int posX, int posY);

@@ -19,20 +19,23 @@ int main(int argc, char *argv[]) {
     const QCommandLineOption inputOpt({"i", "input"}, "Input file (.mp4, .csv, .gpx)", "file");
     const QCommandLineOption outputOpt({"o", "output"}, "Output formats (csv,gpx,mp4)", "formats");
     const QCommandLineOption testOpt("test", "Run overlay test pipeline");
+    const QCommandLineOption previewOpt("preview", "Render in preview mode");
 
+    parser.addOption(previewOpt);
     parser.addOption(testOpt);
     parser.addOption(inputOpt);
     parser.addOption(outputOpt);
     parser.process(app);
 
-    bool runTest = parser.isSet(testOpt);
+    bool run_test = parser.isSet(testOpt);
+    bool preview_render = parser.isSet(previewOpt);
     // Input is mandatory
     if (!parser.isSet(inputOpt)) {
         qCritical("No input file specified. Use --input <file>");
         return 1;
     }
 
-    QString inputFile = parser.value(inputOpt);
+    QString input_file = parser.value(inputOpt);
     QStringList outputs = parser.value(outputOpt).split(",", Qt::SkipEmptyParts);
 
     if (outputs.isEmpty()) {
@@ -41,7 +44,7 @@ int main(int argc, char *argv[]) {
     }
 
     // Validate input extension
-    QString ext_input = QFileInfo(inputFile).suffix().toLower();
+    QString ext_input = QFileInfo(input_file).suffix().toLower();
     if (ext_input != "mp4" && ext_input != "csv" && ext_input != "gpx") {
         qCritical("Unsupported input format: %s", qPrintable(ext_input));
         return 1;
@@ -66,7 +69,7 @@ int main(int argc, char *argv[]) {
     if (ext_input == "mp4")
     {
 
-        auto& gpmf = GpmfParserWrapper::getInstance(inputFile.toStdString());
+        auto& gpmf = GpmfParserWrapper::getInstance(input_file.toStdString());
         for (const QString& output_file : outputs) {
             QString output_extension = QFileInfo(output_file).suffix().toLower();
 
@@ -80,14 +83,18 @@ int main(int argc, char *argv[]) {
                 }
             } else if (output_extension == "mp4") {
 
-                if (runTest) {
+                if (run_test) {
                     // Call your test pipeline method
+                    return OverlayRender::runOverlayFinalTest(VideoCodec::H265, input_file.toStdString(),
+                        output_file.isEmpty() ? "output_test.mp4" : output_file.toStdString());
+                }
 
-                    return OverlayRender::runOverlayTestH264New(inputFile.toStdString(),
-                                          output_file.isEmpty() ? "output_test.mp4" : output_file.toStdString());
+                if (preview_render){
+                    // Call your test pipeline method
+                    return OverlayRender::renderPreviewTest(RenderMode::Preview, VideoCodec::H265,input_file, output_file);
                 }
                 OverlayRender overlay_render(output_file, nullptr, &app);
-                VideoOverlay video_overlay(inputFile, &app);
+                VideoOverlay video_overlay(input_file, &app);
                 video_overlay.buildTimeline();
 
                 overlay_render.render(video_overlay.timeline());

@@ -10,9 +10,18 @@
 #include "enterprise/Common.h"
 #include "parser/GpmfParserWrapper.h"
 
+enum class RenderMode { Preview, Export };
 using TelemetryKey = TelemetryKeyHelper::TelemetryKey;
 using TelemetryFrame = std::unordered_map<TelemetryKey, QVariant>;
 
+struct OverlayConfig {
+    int targetWidth;
+    int targetHeight;
+    AVRational targetTimeBase;  // e.g., {1, 25}
+    AVPixelFormat targetPixFmt; // e.g., AV_PIX_FMT_YUV420P
+    RenderMode mode;            // Preview or Export
+    // shared overlay metadata (positions, fonts, telemetry keys)
+};
 
 class VideoOverlay final : public QObject {
     Q_OBJECT
@@ -34,6 +43,7 @@ private:
     QString telemetryFile;
     // Timeline: ordered by frame timestamp
     QMap<double, TelemetryFrame> timeline_;
+    OverlayConfig cfg;
 
 };
 

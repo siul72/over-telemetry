@@ -7,13 +7,17 @@
 #include <iostream>
 
 
+#include "CodecInit.h"
+#include "layout/LayoutHelps.h"
+
 #include "layout/OverlayRender.h"
+#include "overlay/OverlayPipeline.h"
 
 
 MediaContainer::MediaContainer(QObject *parent):QObject(parent) {}
 
-void MediaContainer::probeInputStream(const AVCodecContext* inCodecCtx, const AVStream* inStream) {
-    std::cout << "=== Input Stream Probe ===\n";
+void MediaContainer::probeStream(const AVCodecContext* inCodecCtx, const AVStream* inStream) {
+    std::cout << "=== Stream Probe ===\n";
     std::cout << "Codec: " << avcodec_get_name(inCodecCtx->codec_id) << "\n";
     std::cout << "Resolution: " << inCodecCtx->width << "x" << inCodecCtx->height << "\n";
     std::cout << "Pixel Format: "
@@ -43,7 +47,8 @@ bool MediaContainer::openSource(const QString& filename) {
     return true;
 }
 
-void MediaContainer::initOutput(const QString& filename) {
+void MediaContainer::initOutput(const RenderMode render_mode, const VideoCodec video_codec, const QString& filename) {
+
     if (avformat_alloc_output_context2(&outFmtCtx_, nullptr, nullptr, filename.toStdString().c_str()) < 0) {
         emit errorOccurred("Could not allocate output context");
         throw std::runtime_error("Could not allocate output context");
@@ -56,7 +61,8 @@ void MediaContainer::initOutput(const QString& filename) {
         }
     }
 
-    setupVideo();
+    setupVideo(render_mode, video_codec);
+
     setupAudio();
 
     if (avformat_write_header(outFmtCtx_, nullptr) < 0) {
@@ -84,114 +90,87 @@ void MediaContainer::finalize() const
     avformat_free_context(outFmtCtx_);
 }
 
-void MediaContainer::setupVideo(const bool useCRF ,  const int crfValue  ,  const int bitRate) {
-    if (!inFmtCtx_) {
-        // Fresh config: create new video stream with defaults
-        videoOutStream_ = avformat_new_stream(outFmtCtx_, nullptr);
-        if (!videoOutStream_) throw std::runtime_error("Failed to allocate video stream");
-        const AVCodec* encoder = avcodec_find_encoder(AV_CODEC_ID_H264);
-        if (!encoder) throw std::runtime_error("libx264 encoder not found");
-        outCodecCtx_ = avcodec_alloc_context3(encoder);
-        outCodecCtx_->width     = 1920;
-        outCodecCtx_->height    = 1080;
-        outCodecCtx_->pix_fmt   = AV_PIX_FMT_YUV420P;
-        outCodecCtx_->time_base = AVRational{1, 30};
+int MediaContainer::findPreviewStream(const AVFormatContext* av_format_context)
+{
+    int bestIdx = -1;
+    int bestPixels = INT_MAX;
+    int foundIndex = -1;
+    for (unsigned i = 0; i < av_format_context->nb_streams; ++i) {
+        PreviewPolicy policy;
+        const AVStream* st = av_format_context->streams[i];
+        if (st->codecpar->codec_type != AVMEDIA_TYPE_VIDEO) continue;
+        int w = st->codecpar->width;
+        int h = st->codecpar->height;
+        if (w <= 0 || h <= 0) continue;
 
-        // GOP / B-frames
-        outCodecCtx_->gop_size     = 50; // one keyframe per second at 50 fps
-        outCodecCtx_->max_b_frames = 2;
-        outCodecCtx_->keyint_min   = 1;
-
-        AVDictionary* opts = nullptr;
-        av_dict_set(&opts, "preset", "slow", 0);
-        av_dict_set(&opts, "tune", "film", 0);
-
-        if (useCRF) {
-            // Quality mode
-            av_dict_set(&opts, "crf", std::to_string(crfValue).c_str(), 0);
-            // Do NOT set bit_rate in CRF mode
-        } else {
-            // Bitrate mode
-            outCodecCtx_->bit_rate = bitRate;
-            // Do NOT set crf in bitrate mode
+        bool withinMax = (w <= policy.maxW && h <= policy.maxH);
+        bool aboveMin  = (w >= policy.minW && h >= policy.minH);
+        if (withinMax && aboveMin) {
+            if (int pixels = w * h; pixels < bestPixels) {
+                bestPixels = pixels;
+                bestIdx = static_cast<int>(i);
+            }
+        } else
+        {
+            qDebug() << "found video stream " << i;
+            foundIndex = i;
         }
-
-        const int ret = avcodec_open2(outCodecCtx_, encoder, &opts);
-        av_dict_free(&opts);
-        if (ret < 0) {
-            char err_buffer[256];
-            av_strerror(ret, err_buffer, sizeof(err_buffer));
-            throw std::runtime_error(std::string("Could not open libx264 encoder: ") + err_buffer);
-        }
-
-        avcodec_parameters_from_context(videoOutStream_->codecpar, outCodecCtx_);
-        return;
     }
+    if (bestIdx == -1)
+    {
+        qDebug() << "apply not optimal preview stream " << foundIndex;
+        bestIdx = foundIndex;
+    }
+    return bestIdx;
+}
 
-    videoInIndex_ = av_find_best_stream(inFmtCtx_, AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);
-    if (videoInIndex_ < 0) throw std::runtime_error("No video stream found");
-    videoInStream_ = inFmtCtx_->streams[videoInIndex_];
+void MediaContainer::setupVideo(const RenderMode render_mode, const VideoCodec video_codec) {
 
-    const AVCodec* decoder = avcodec_find_decoder(videoInStream_->codecpar->codec_id);
-
-    inCodecCtx_ = avcodec_alloc_context3(decoder);
-    if (avcodec_parameters_to_context(inCodecCtx_, videoInStream_->codecpar) < 0)
-        throw std::runtime_error("Failed to copy codec parameters");
-    if (avcodec_open2(inCodecCtx_, decoder, nullptr) < 0)
-        throw std::runtime_error("Failed to open decoder");
-
-    // Create output stream + encoder
     videoOutStream_ = avformat_new_stream(outFmtCtx_, nullptr);
-    const AVCodec* encoder = avcodec_find_encoder(AV_CODEC_ID_H264);
-    outCodecCtx_ = avcodec_alloc_context3(encoder);
-    outCodecCtx_->width     = videoInStream_->codecpar->width;
-    outCodecCtx_->height    = videoInStream_->codecpar->height;
-    outCodecCtx_->pix_fmt   = AV_PIX_FMT_YUV420P;
-    outCodecCtx_->time_base = videoInStream_->time_base;
+    if (!videoOutStream_) throw std::runtime_error("Failed to allocate video stream");
 
-    // Pixel format (libx264 supports yuvj420p)
-    outCodecCtx_->pix_fmt = inCodecCtx_->pix_fmt;
+    if (inFmtCtx_) {
+        if (render_mode == RenderMode::Export)
+        {
+            videoInIndex_ = av_find_best_stream(inFmtCtx_, AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);
+            if (videoInIndex_ < 0) throw std::runtime_error("No video stream found");
+        } else
+        {
+            videoInIndex_  = findPreviewStream(inFmtCtx_);
+        }
 
-    // Framerate and time base
-    AVRational srcFps = (inCodecCtx_->framerate.num > 0)
-                        ? inCodecCtx_->framerate
-                        : av_guess_frame_rate(inFmtCtx_, videoInStream_, nullptr);
-    if (srcFps.num == 0) srcFps = {50, 1};
-    outCodecCtx_->framerate = srcFps;
-    outCodecCtx_->time_base = av_inv_q(srcFps);
-    videoOutStream_->time_base   = outCodecCtx_->time_base;
+        videoInStream_ = inFmtCtx_->streams[videoInIndex_];
+        const AVCodec* decoder = avcodec_find_decoder(videoInStream_->codecpar->codec_id);
+        inCodecCtx_ = avcodec_alloc_context3(decoder);
+        if (avcodec_parameters_to_context(inCodecCtx_, videoInStream_->codecpar) < 0)
+            throw std::runtime_error("Failed to copy codec parameters");
+        if (avcodec_open2(inCodecCtx_, decoder, nullptr) < 0)
+            throw std::runtime_error("Failed to open decoder");
+    }
+    const CodecInitializer codec_initializer(this);
+    outCodecCtx_ = codec_initializer.initCodec(render_mode, video_codec, videoOutStream_, videoInStream_);
 
-    // GOP / B-frames
-    outCodecCtx_->gop_size     = 50; // one keyframe per second at 50 fps
-    outCodecCtx_->max_b_frames = 2;
-    outCodecCtx_->keyint_min   = 1;
-
-    AVDictionary* opts = nullptr;
-    av_dict_set(&opts, "preset", "slow", 0);
-    av_dict_set(&opts, "tune", "film", 0);
-
-    if (useCRF) {
-        // Quality mode
-        av_dict_set(&opts, "crf", std::to_string(crfValue).c_str(), 0);
-        // Do NOT set bit_rate in CRF mode
-    } else {
-        // Bitrate mode
-        outCodecCtx_->bit_rate = bitRate;
-        // Do NOT set crf in bitrate mode
+    // Detect if resampling is needed
+    if (!scaler && CodecInitializer::needsResample(*inCodecCtx_, *outCodecCtx_)) {
+        scaler = new FrameScaler(
+            inCodecCtx_->width,
+            inCodecCtx_->height,
+            static_cast<AVPixelFormat>(inCodecCtx_->pix_fmt),
+            outCodecCtx_->width,
+            outCodecCtx_->height,
+            outCodecCtx_->pix_fmt
+        );
+    } else
+    {
+        scaler = nullptr;
     }
 
-    const int ret = avcodec_open2(outCodecCtx_, encoder, &opts);
-    av_dict_free(&opts);
-    if (ret < 0) {
-        char err_buffer[256];
-        av_strerror(ret, err_buffer, sizeof(err_buffer));
-        throw std::runtime_error(std::string("Could not open libx264 encoder: ") + err_buffer);
-    }
+    const double input_fps = av_q2d(videoInStream_->r_frame_rate);
+    const double output_fps = 1.0 * outCodecCtx_->time_base.den / outCodecCtx_->time_base.num;
+    frame_decimator_ = new FrameDecimator(input_fps, output_fps);
 
-    if (avcodec_parameters_from_context(videoOutStream_->codecpar, outCodecCtx_) < 0)
-        throw std::runtime_error("Could not copy codec parameters");
-
-    probeInputStream(inCodecCtx_, videoInStream_);
+    probeStream(inCodecCtx_, videoInStream_);
+    probeStream(outCodecCtx_, videoOutStream_);
 }
 
 
@@ -211,7 +190,92 @@ void MediaContainer::setupAudio() {
 
 void MediaContainer::handleVideo(AVPacket* pkt, const int64_t& frame_index) const
 {
+    const OverlayPipeline pipeline_ = createSampleOverlay();
+
+    // 1. Send packet to decoder
+    if (avcodec_send_packet(inCodecCtx_, pkt) < 0) {
+        av_packet_unref(pkt);
+        return;
+    }
+    av_packet_unref(pkt);
+    AVFrame* in_frame = av_frame_alloc();
+
+    // 2. Receive decoded frames
+    while (avcodec_receive_frame(inCodecCtx_, in_frame) == 0) {
+
+        // --- FRAME RATE DECIMATION (50 → 24) ---
+        if (!frame_decimator_->keep()) {
+            av_frame_unref(in_frame);
+            continue;
+        }
+
+        // --- SCALE FIRST ---
+        AVFrame* scaled = scaler ? scaler->scale(in_frame) : av_frame_clone(in_frame);
+
+        av_frame_unref(in_frame);
+
+        // --- OVERLAY ---
+        pipeline_.pushFrame(scaled);
+        AVFrame* out_frame = pipeline_.pullFrame();
+        av_frame_free(&scaled);
+
+        if (!out_frame)
+            continue;
+
+        // --- REWRITE PTS TO 24 FPS TIMELINE ---
+        const int64_t new_pts = frame_decimator_->nextOutputPts();  // 0,1,2,3...
+        out_frame->pts = av_rescale_q(new_pts,
+                                     AVRational{1,24},
+                                     outCodecCtx_->time_base);
+
+        // Force I-frame for first frame, else auto
+        out_frame->pict_type = (frame_index == 0)
+                                ? AV_PICTURE_TYPE_I
+                                : AV_PICTURE_TYPE_NONE;
+        // --- ENCODE ---
+        if (avcodec_send_frame(outCodecCtx_, out_frame) == 0) {
+            AVPacket* outPkt = av_packet_alloc();
+            while (avcodec_receive_packet(outCodecCtx_, outPkt) == 0) {
+                av_packet_rescale_ts(outPkt,
+                                     outCodecCtx_->time_base,
+                                     videoOutStream_->time_base);
+
+                outPkt->stream_index = videoOutStream_->index;
+                av_interleaved_write_frame(outFmtCtx_, outPkt);
+                av_packet_unref(outPkt);
+            }
+            av_packet_free(&outPkt);
+        }
+        av_frame_free(&out_frame);
+    }
+    av_frame_free(&in_frame);
+}
+
+OverlayPipeline MediaContainer::createSampleOverlay() const
+{
     // Send packet to decoder
+    OverlayPipeline pipeline(outCodecCtx_->coded_width, outCodecCtx_->coded_height,
+        videoInStream_->time_base, outCodecCtx_->pix_fmt);
+    // Register text widgets once
+
+    pipeline.addText({LayoutHelps::escapeForDrawtext("Speed   :  123  km/h"), 1, 1, 12, "white", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"});
+    pipeline.addText({LayoutHelps::escapeForDrawtext("Altitude:  1200 m ASL"), 1, 14, 12, "red", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"});
+    // Build the filter graph
+    pipeline.buildGraph();
+    return pipeline;
+}
+/*
+
+void MediaContainer::handleVideo(AVPacket* pkt, const int64_t& frame_index) const
+{
+    // Send packet to decoder
+    OverlayPipeline pipeline(outCodecCtx_->coded_width, outCodecCtx_->coded_height,
+        videoInStream_->time_base, inCodecCtx_->pix_fmt);
+    // Register text widgets once
+    pipeline.addText({"Speed  123 km/h", 50, 100, 50, "white", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"});
+    pipeline.addText({"Altitude 456 m", 50, 200, 50, "yellow", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"});
+    // Build the filter graph
+    pipeline.buildGraph();
 
     if (avcodec_send_packet(inCodecCtx_, pkt) == 0) {
         av_packet_unref(pkt);
@@ -219,25 +283,27 @@ void MediaContainer::handleVideo(AVPacket* pkt, const int64_t& frame_index) cons
         AVFrame* frame_ = av_frame_alloc();
         // Receive decoded frames
         while (avcodec_receive_frame(inCodecCtx_, frame_) == 0) {
-            // ✅ Apply overlay directly on decoded frame
-            //OverlayRender::overlayPlacement(frame_);
-            OverlayRender::drawSolidSquare(frame_, "#FF0000", 50, 0, 0);    // red square top-left
-            OverlayRender::drawSolidSquare(frame_, "#00FF00", 50, 50, 0); // green square at (200,100)
-            OverlayRender::drawSolidSquare(frame_, "#0000FF", 100, 0, 50); // blue square at (500,300)
-
+            frame_ = scaler ? scaler->scale(frame_) : frame_;
+            pipeline.pushFrame(frame_);
+            AVFrame* out_frame = pipeline.pullFrame();
+            av_frame_unref(frame_);
+            if (!out_frame) {
+                // If filter graph didn’t produce a frame, skip
+                continue;
+            }
             // Rescale PTS from input to output time_base
-            int64_t dstPts = (frame_->pts != AV_NOPTS_VALUE)
-                                 ? av_rescale_q(frame_->pts, videoInStream_->time_base, outCodecCtx_->time_base)
+            int64_t dstPts = (out_frame->pts != AV_NOPTS_VALUE)
+                                 ? av_rescale_q(out_frame->pts, videoInStream_->time_base, outCodecCtx_->time_base)
                                  : frame_index;
-            frame_->pts = dstPts;
+            out_frame->pts = dstPts;
 
             // Force I-frame for first frame, else auto
-            frame_->pict_type = (frame_index == 0)
+            out_frame->pict_type = (frame_index == 0)
                                     ? AV_PICTURE_TYPE_I
                                     : AV_PICTURE_TYPE_NONE;
 
             // Send frame to encoder
-            if (avcodec_send_frame(outCodecCtx_, frame_) == 0) {
+            if (avcodec_send_frame(outCodecCtx_, out_frame) == 0) {
                 AVPacket* outPkt = av_packet_alloc();
                 while (avcodec_receive_packet(outCodecCtx_, outPkt) == 0) {
                     // Rescale timestamps to output stream
@@ -252,15 +318,14 @@ void MediaContainer::handleVideo(AVPacket* pkt, const int64_t& frame_index) cons
                 }
                 av_packet_free(&outPkt);
             }
+            av_frame_unref(out_frame);
 
-            av_frame_unref(frame_);
-            //++frame_index;
         }
     } else {
         av_packet_unref(pkt);
     }
 }
-
+*/
 void MediaContainer::handleAudio(AVPacket* pkt) {
     av_packet_make_refcounted(pkt);
 

@@ -11,6 +11,12 @@
 #include <QObject>
 #include <QString>
 
+#include "CodecInit.h"
+#include "FrameDecimator.h"
+#include "FrameScaler.h"
+#include "overlay/OverlayPipeline.h"
+#include "overlay/VideoOverlay.h"
+
 
 extern "C" {
 #include <libavformat/avformat.h>
@@ -18,19 +24,28 @@ extern "C" {
 #include <libavutil/pixdesc.h>
 }
 
+struct PreviewPolicy {
+    int maxW = 1280;
+    int maxH = 720;
+    int minW = 640;
+    int minH = 360;
+    // add allowed codecs/pix_fmts if needed
+};
+
 class MediaContainer final : public QObject {
     Q_OBJECT
 
 public:
     explicit MediaContainer(QObject *parent = nullptr);
-    static void probeInputStream(const AVCodecContext* inCodecCtx, const AVStream* inStream);
+    static void probeStream(const AVCodecContext* inCodecCtx, const AVStream* inStream);
     bool openSource(const QString& filename);
     // Initialize output context and create audio/video streams
-    void initOutput(const QString& filename);
+    void initOutput(RenderMode render_mode, VideoCodec video_codec, const QString& filename);
     // Handle packets (video encode, audio copy)
     void handlePacket(AVPacket* pkt, int64_t& frame_index);
     // Finalize and close output
     void finalize() const;
+
     [[nodiscard]] AVFormatContext* inputCtx() const { return inFmtCtx_; }
     [[nodiscard]] AVFormatContext* outputCtx() const { return outFmtCtx_; }
     [[nodiscard]] AVStream* videoInStream() const { return videoInStream_; }
@@ -58,12 +73,14 @@ private:
     AVStream* audioOutStream_ = nullptr;
     int64_t audioNextPts_ = 0;
     int64_t audioNextDts_ = 0;
+    FrameScaler* scaler = nullptr;
+    FrameDecimator* frame_decimator_ = nullptr;
 
-    void setupVideo(bool useCRF = true, int crfValue = 20, int bitRate = 8000000);
-
+    static int findPreviewStream(const AVFormatContext* av_format_context);
+    void setupVideo(RenderMode render_mode, VideoCodec video_codec);
     void setupAudio();
-
     void handleVideo(AVPacket* pkt, const int64_t& frame_index) const;
+    [[nodiscard]] OverlayPipeline createSampleOverlay() const;
     void handleAudio(AVPacket* pkt);
 };
 
