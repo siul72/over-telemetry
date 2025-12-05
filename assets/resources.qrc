@@ -1,0 +1,7 @@
+<RCC>
+    <qresource prefix="/">
+        <file>icons/speed.png</file>
+
+        <!-- add more icons -->
+    </qresource>
+</RCC>

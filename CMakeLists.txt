@@ -16,15 +16,16 @@ enable_testing()
 file(GLOB_RECURSE SRC_FILES
         ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp
 )
-
+set(CMAKE_AUTORCC ON)
 add_executable(OverTelemetry ${SRC_FILES}
+        assets/resources.qrc
         src/enterprise/TagFactory.h
         src/enterprise/Common.h
         src/enterprise/GPS9Sample.h
         src/enterprise/scale.h
         src/overlay/VideoInfo.cpp
         src/overlay/VideoInfo.h
-        src/layout/OverlayWidget.h
+        src/overlay/OverlayWidget.h
         src/layout/OverlayRender.cpp
         src/layout/OverlayRender.h
         src/layout/LayoutCommon.h
@@ -40,6 +41,10 @@ add_executable(OverTelemetry ${SRC_FILES}
         src/media_container/FrameScaler.h
         src/media_container/FrameDecimator.cpp
         src/media_container/FrameDecimator.h
+        src/overlay/OverlayElement.h
+        src/overlay/OverlayCommon.h
+        src/enterprise/QtUtils.cpp
+        src/enterprise/QtUtils.h
 )
 
 target_include_directories(OverTelemetry PRIVATE
@@ -76,6 +81,7 @@ target_link_libraries(OverTelemetry
         Qt6::Xml
         ${FREETYPE_LIBRARIES}
 )
+
 
 # Add tests separately
 add_subdirectory(tests)

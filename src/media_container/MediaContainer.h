@@ -7,13 +7,14 @@
 #define OVERTELEMETRY_MEDIACONTAINER_H
 
 
-
+#include <QList>
 #include <QObject>
 #include <QString>
 
 #include "CodecInit.h"
 #include "FrameDecimator.h"
 #include "FrameScaler.h"
+#include "../overlay/OverlayWidget.h"
 #include "overlay/OverlayPipeline.h"
 #include "overlay/VideoOverlay.h"
 
@@ -21,7 +22,7 @@
 extern "C" {
 #include <libavformat/avformat.h>
 #include <libavcodec/avcodec.h>
-#include <libavutil/pixdesc.h>
+
 }
 
 struct PreviewPolicy {
@@ -46,11 +47,20 @@ public:
     // Finalize and close output
     void finalize() const;
 
+    //setters
+    void setInputContext(AVFormatContext* in_format_context)
+    {
+        inFmtCtx_ = in_format_context;
+    };
+    OverlayPipeline* pipeline_;
+    //getters
     [[nodiscard]] AVFormatContext* inputCtx() const { return inFmtCtx_; }
     [[nodiscard]] AVFormatContext* outputCtx() const { return outFmtCtx_; }
     [[nodiscard]] AVStream* videoInStream() const { return videoInStream_; }
     [[nodiscard]] AVStream* videoOutStream() const { return videoOutStream_; }
     [[nodiscard]] AVStream* audioOutStream() const { return audioOutStream_; }
+    [[nodiscard]] OverlayPipeline* createWidgetOverlay(const QList<OverlayWidget>& widgets) const;
+    [[nodiscard]] OverlayPipeline* createSampleOverlay() const;
 
     signals:
         void errorOccurred(const QString& message);
@@ -80,8 +90,12 @@ private:
     void setupVideo(RenderMode render_mode, VideoCodec video_codec);
     void setupAudio();
     void handleVideo(AVPacket* pkt, const int64_t& frame_index) const;
-    [[nodiscard]] OverlayPipeline createSampleOverlay() const;
+
+
+
+
     void handleAudio(AVPacket* pkt);
+
 };
 
 

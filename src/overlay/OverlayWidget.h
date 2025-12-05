@@ -4,8 +4,11 @@
 #pragma once
 #ifndef OVERTELEMETRY_OVERLAYWIDGET_H
 #define OVERTELEMETRY_OVERLAYWIDGET_H
+#include <qdom.h>
+
+#include "OverlayCommon.h"
 #include "enterprise/Common.h"
-#include "LayoutCommon.h"
+#include "../layout/LayoutCommon.h"
 
 enum class WidgetType : uint8_t {
     Rectangle,   // background box
@@ -21,20 +24,22 @@ enum class WidgetType : uint8_t {
 };
 
 struct OverlayWidget {
-    int x, y, width, height;
-    std::string position;
-    std::string align;
+    double relX;       // relative position [0.0 - 1.0]
+    double relY;
+    double relWidth;   // relative size [0.0 - 1.0]
+    double relHeight;
+    quint64 x, y, width, height;
+    QString position;
+    QString align;
     WidgetType type;
-    std::string name;
-    std::string unit;
-    std::string iconPath;
-    int margin;
-    int padding;
-    int textShadow;
-    std::string backgroundColor; // keep hex string
+    QString name;
+    QString unit;
+    QString iconPath;
+    quint64 margin, padding, textShadow;
+    QString backgroundColor; // keep hex string
     OverlayIcon icon;
     bool visible {true};
-
+    quint64 order;
 };
 
 

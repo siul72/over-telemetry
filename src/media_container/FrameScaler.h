@@ -10,7 +10,7 @@
 extern "C" {
 #include <libavutil/pixfmt.h>
 #include <libswscale/swscale.h>
-#include <libavutil/opt.h>
+
 }
 
 class FrameScaler {

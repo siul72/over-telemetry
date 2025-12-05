@@ -5,29 +5,32 @@
 #include "MediaContainer.h"
 #include <stdexcept>
 #include <iostream>
-
-
 #include "CodecInit.h"
 #include "layout/LayoutHelps.h"
-
 #include "layout/OverlayRender.h"
 #include "overlay/OverlayPipeline.h"
 
+extern "C" {
+#include <libavutil/pixdesc.h>
+}
 
-MediaContainer::MediaContainer(QObject *parent):QObject(parent) {}
+
+MediaContainer::MediaContainer(QObject *parent) : QObject(parent)
+{
+}
 
 void MediaContainer::probeStream(const AVCodecContext* inCodecCtx, const AVStream* inStream) {
-    std::cout << "=== Stream Probe ===\n";
-    std::cout << "Codec: " << avcodec_get_name(inCodecCtx->codec_id) << "\n";
-    std::cout << "Resolution: " << inCodecCtx->width << "x" << inCodecCtx->height << "\n";
-    std::cout << "Pixel Format: "
+    qDebug() << "=== Stream Probe ===\n";
+    qDebug()<< "Codec: " << avcodec_get_name(inCodecCtx->codec_id) << "\n";
+    qDebug()<< "Resolution: " << inCodecCtx->width << "x" << inCodecCtx->height << "\n";
+    qDebug()<< "Pixel Format: "
         << av_get_pix_fmt_name(inCodecCtx->pix_fmt) << "\n";
-    std::cout << "Framerate: "
+    qDebug()<< "Framerate: "
         << inCodecCtx->framerate.num << "/" << inCodecCtx->framerate.den << "\n";
-    std::cout << "Time Base: "
+    qDebug()<< "Time Base: "
         << inStream->time_base.num << "/" << inStream->time_base.den << "\n";
-    std::cout << "Duration (stream): " << inStream->duration << "\n";
-    std::cout << "==========================\n";
+    qDebug()<< "Duration (stream): " << inStream->duration << "\n";
+    qDebug() << "==========================\n";
 }
 
 bool MediaContainer::openSource(const QString& filename) {
@@ -190,8 +193,6 @@ void MediaContainer::setupAudio() {
 
 void MediaContainer::handleVideo(AVPacket* pkt, const int64_t& frame_index) const
 {
-    const OverlayPipeline pipeline_ = createSampleOverlay();
-
     // 1. Send packet to decoder
     if (avcodec_send_packet(inCodecCtx_, pkt) < 0) {
         av_packet_unref(pkt);
@@ -211,13 +212,17 @@ void MediaContainer::handleVideo(AVPacket* pkt, const int64_t& frame_index) cons
 
         // --- SCALE FIRST ---
         AVFrame* scaled = scaler ? scaler->scale(in_frame) : av_frame_clone(in_frame);
-
-        av_frame_unref(in_frame);
-
+        //av_frame_unref(in_frame);
         // --- OVERLAY ---
-        pipeline_.pushFrame(scaled);
-        AVFrame* out_frame = pipeline_.pullFrame();
-        av_frame_free(&scaled);
+        pipeline_->pushFrame(scaled);
+        AVFrame* out_frame = pipeline_->pullFrame();
+        if (out_frame == nullptr)
+        {
+            out_frame = scaled;
+        } else
+        {
+            av_frame_free(&scaled);
+        }
 
         if (!out_frame)
             continue;
@@ -251,19 +256,94 @@ void MediaContainer::handleVideo(AVPacket* pkt, const int64_t& frame_index) cons
     av_frame_free(&in_frame);
 }
 
-OverlayPipeline MediaContainer::createSampleOverlay() const
+OverlayPipeline* MediaContainer::createSampleOverlay() const
 {
     // Send packet to decoder
-    OverlayPipeline pipeline(outCodecCtx_->coded_width, outCodecCtx_->coded_height,
+    const auto pipeline= new OverlayPipeline(outCodecCtx_->coded_width, outCodecCtx_->coded_height,
         videoInStream_->time_base, outCodecCtx_->pix_fmt);
     // Register text widgets once
 
-    pipeline.addText({LayoutHelps::escapeForDrawtext("Speed   :  123  km/h"), 1, 1, 12, "white", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"});
-    pipeline.addText({LayoutHelps::escapeForDrawtext("Altitude:  1200 m ASL"), 1, 14, 12, "red", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"});
+    pipeline->addText({LayoutHelps::escapeForDrawtext("Speed   :  123  km/h"), 1, 1, 12, "white", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"});
+    pipeline->addText({LayoutHelps::escapeForDrawtext("Altitude:  1200 m ASL"), 1, 14, 12, "red", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"});
     // Build the filter graph
-    pipeline.buildGraph();
+    //pipeline.buildWidgetGraph();
+    pipeline->buildTextGraph();
     return pipeline;
 }
+
+OverlayPipeline* MediaContainer::createWidgetOverlay(const QList<OverlayWidget>& widgets) const
+{
+    const int W = outCodecCtx_->coded_width;
+    const int H = outCodecCtx_->coded_height;
+
+    const auto pipeline = new OverlayPipeline(W, H, videoInStream_->time_base,  outCodecCtx_->pix_fmt);
+
+    // Track last positions per side
+    uint64_t lastTopX    = 0;
+    uint64_t lastBottomX = 0;
+    uint64_t lastLeftY   = 0;
+    uint64_t lastRightY  = 0;
+
+    for (const OverlayWidget& widget : widgets)
+    {
+        if (!widget.visible)
+            continue;
+
+        // Convert relative to absolute
+
+        const uint64_t w = static_cast<int>(std::ceil(widget.relWidth  * W));
+        const uint64_t h = static_cast<int>(std::ceil(widget.relHeight * H));
+        uint64_t x, y;
+
+        if (widget.position == "top") {
+            y = static_cast<int>(std::ceil(widget.relY * H));
+            if (widget.order == 1) {
+                x = static_cast<int>(std::ceil(widget.relX * W));
+            } else {
+                x = lastTopX + widget.margin;
+            }
+            lastTopX = x + w + widget.padding;
+        }
+        else if (widget.position == "bottom") {
+            y = H - h - widget.margin; // constant
+            if (widget.order == 1) {
+                x = static_cast<int>(std::ceil(widget.relX * W));
+            } else {
+                x = lastBottomX + widget.margin;
+            }
+            lastBottomX = x + w + widget.padding;
+        }
+        else if (widget.position == "left") {
+            x = static_cast<int>(std::ceil(widget.relX * W));
+            if (widget.order == 1) {
+                y = static_cast<int>(widget.relY * H);
+            } else {
+                y = lastLeftY + widget.margin;
+            }
+            lastLeftY = y + h + widget.padding;
+        }
+        else if (widget.position == "right") {
+            x = W - w - widget.margin; // constant
+            if (widget.order == 1) {
+                y = static_cast<int>(std::ceil(widget.relY * H));
+            } else {
+                y = lastRightY + widget.margin;
+            }
+            lastRightY = y + h + widget.padding;
+        } else
+        {
+            continue;
+        }
+
+        // Add to pipeline (simplified)
+        pipeline->addWidget(widget, static_cast<int>(x), static_cast<int>(y),
+            static_cast<int>(w), static_cast<int>(h));
+    }
+
+    pipeline->buildWidgetGraph();
+    return pipeline;
+}
+
 /*
 
 void MediaContainer::handleVideo(AVPacket* pkt, const int64_t& frame_index) const
@@ -275,7 +355,7 @@ void MediaContainer::handleVideo(AVPacket* pkt, const int64_t& frame_index) cons
     pipeline.addText({"Speed  123 km/h", 50, 100, 50, "white", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"});
     pipeline.addText({"Altitude 456 m", 50, 200, 50, "yellow", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"});
     // Build the filter graph
-    pipeline.buildGraph();
+    pipeline.buildWidgetGraph();
 
     if (avcodec_send_packet(inCodecCtx_, pkt) == 0) {
         av_packet_unref(pkt);

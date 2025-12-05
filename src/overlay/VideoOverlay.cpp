@@ -4,7 +4,7 @@
 VideoOverlay::VideoOverlay(QString  videoFile, QObject* parent)
     : QObject(parent),
       parser_(GpmfParserWrapper::getInstance()),
-      videoFile(std::move(videoFile))
+      videoFile(std::move(videoFile)), cfg()
 {
 }
 

@@ -5,6 +5,7 @@
 #include <QCommandLineParser>
 #include <qfileinfo.h>
 
+#include "enterprise/QtUtils.h"
 #include "layout/OverlayRender.h"
 #include "media_container/MediaContainer.h"
 #include "overlay/VideoOverlay.h"
@@ -93,11 +94,14 @@ int main(int argc, char *argv[]) {
                     // Call your test pipeline method
                     return OverlayRender::renderPreviewTest(RenderMode::Preview, VideoCodec::H265,input_file, output_file);
                 }
+
+                QtUtils::checkQtResource();
+
+
                 OverlayRender overlay_render(output_file, nullptr, &app);
                 VideoOverlay video_overlay(input_file, &app);
                 video_overlay.buildTimeline();
-
-                overlay_render.render(video_overlay.timeline());
+                overlay_render.render(output_file, video_overlay);
             } else {
                 qCritical("Unsupported output format: %s", qPrintable(output_extension));
                 return 1;

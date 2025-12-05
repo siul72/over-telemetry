@@ -34,8 +34,6 @@ WidgetType OverlayRender::parseWidgetType(const QString& typeStr) {
     if (typeStr == "gpx")        return WidgetType::Gpx;
     return WidgetType::Unknown;
 }
-
-
 void OverlayRender::parseLayout() {
 
     if (xml_file_path.isEmpty()) {
@@ -43,7 +41,7 @@ void OverlayRender::parseLayout() {
         const QString dir = QDir::currentPath();
         //const QString dir = QCoreApplication::applicationDirPath();
         // todo: the filepath needs to change to template, the packaging should care about it
-        xml_file_path = QDir(dir).filePath("src/layout/template/full_hd.xml");
+        xml_file_path = QDir(dir).filePath("src/layout/template/full.xml");
     }
 
     QFile file(xml_file_path);
@@ -59,28 +57,29 @@ void OverlayRender::parseLayout() {
         QDomElement w = nodes.at(i).toElement();
         OverlayWidget ow;
 
-        ow.x = w.attribute("x").toInt();
-        ow.y = w.attribute("y").toInt();
-        ow.width = w.attribute("width").toInt();
-        ow.height = w.attribute("height").toInt();
-        ow.position = w.attribute("position").toStdString();
-        ow.align = w.attribute("align").toStdString();
+        ow.relX = w.attribute("x").toFloat();
+        ow.relY = w.attribute("y").toFloat();
+        ow.relWidth = w.attribute("width").toFloat();
+        ow.relHeight = w.attribute("height").toFloat();
+
+        ow.position = w.attribute("position");
+        ow.order = w.attribute("order").toInt();
+        ow.align = w.attribute("align");
         ow.type  = parseWidgetType(w.attribute("type"));
-        ow.name  = w.elementsByTagName("name").at(0).toElement().text ().toStdString();
+        ow.name  = w.elementsByTagName("name").at(0).toElement().text ();
         ow.visible = (w.attribute("visible", "true") == "true");
         ow.unit  = w.elementsByTagName("unit").isEmpty() ? "" :
-                       w.elementsByTagName("unit").at(0).toElement().text().toStdString();
+                       w.elementsByTagName("unit").at(0).toElement().text();
         ow.iconPath = w.elementsByTagName("icon").isEmpty() ? "" :
-                          w.elementsByTagName("icon").at(0).toElement().text().toStdString();
+                          w.elementsByTagName("icon").at(0).toElement().text();
         ow.margin = w.elementsByTagName("margin").at(0).toElement().text().toInt();
         ow.padding = w.elementsByTagName("padding").at(0).toElement().text().toInt();
         ow.textShadow = w.elementsByTagName("text-shadow").at(0).toElement().text().toInt();
-        ow.backgroundColor = w.elementsByTagName("background-color").at(0).toElement().text().toStdString();
+        ow.backgroundColor = w.elementsByTagName("background-color").at(0).toElement().text();
         ow.icon = loadIcon(ow.iconPath);
         widgets.push_back(ow);
     }
 }
-
 void OverlayRender::overlayPlacement(AVFrame* currentFrame, const TelemetryFrame* telemetry_frame)
 {
     for (const OverlayWidget& ow : widgets)
@@ -126,7 +125,7 @@ void OverlayRender::overlayPlacement(AVFrame* currentFrame, const TelemetryFrame
             text = QString("%1, %2").arg(coords.first).arg(coords.second);
         } else {
             text = QString::number(itVal->second.toDouble(), 'f', 1);
-            if (!ow.unit.empty()) text += " " + QString::fromStdString(ow.unit);
+            if (!ow.unit.isEmpty()) text += " " + ow.unit;
         }
 
         drawText(currentFrame, ow.x + 40, ow.y + 20,
@@ -134,15 +133,11 @@ void OverlayRender::overlayPlacement(AVFrame* currentFrame, const TelemetryFrame
     }
 
 }
-
-
-// Blend a pixel with RGBA into YUV frame (simplified)
 void OverlayRender::blendPixel(uint8_t* dst, const RGBA color, const double alpha) {
     dst[0] = static_cast<uint8_t>(dst[0] * (1.0 - alpha) + color.r * alpha);
     dst[1] = static_cast<uint8_t>(dst[1] * (1.0 - alpha) + color.g * alpha);
     dst[2] = static_cast<uint8_t>(dst[2] * (1.0 - alpha) + color.b * alpha);
 }
-
 void OverlayRender::drawRectangle(AVFrame* frame, int x, int y, int w, int h, RGBA fillColor, RGBA borderColor,
                                   int borderThickness)
 {
@@ -167,46 +162,41 @@ void OverlayRender::drawRectangle(AVFrame* frame, int x, int y, int w, int h, RG
     }
 }
 
-RGBA OverlayRender::parseColor(const std::string& hex) {
+RGBA OverlayRender::parseColor(const QString& hex) {
     RGBA color{0,0,0,255}; // default opaque black
 
-    if (hex.empty() || hex[0] != '#') return color;
-    std::string digits = hex.substr(1);
+    if (hex.isEmpty() || hex[0] != '#') return color;
+    QString digits = hex.mid(1);
     // #RRGGBB
     if (digits.size() == 6) {
-        unsigned int r,g,b;
-        std::stringstream ss;
-        ss << std::hex << digits;
-        unsigned int rgb;
-        ss >> rgb;
-        r = (rgb >> 16) & 0xFF;
-        g = (rgb >> 8) & 0xFF;
-        b = rgb & 0xFF;
-        color = { static_cast<uint8_t>(r), static_cast<uint8_t>(g), static_cast<uint8_t>(b), 255 };
+        bool ok;
+        const uint rgb = digits.toUInt(&ok, 16);
+        if (ok) {
+            color.r = (rgb >> 16) & 0xFF;
+            color.g = (rgb >> 8) & 0xFF;
+            color.b = rgb & 0xFF;
+            color.a = 255;
+        }
     }
-    // #RRGGBBAA
     else if (digits.size() == 8) {
-        unsigned int r,g,b,a;
-        unsigned int rgba;
-        std::stringstream ss;
-        ss << std::hex << digits;
-        ss >> rgba;
-        r = (rgba >> 24) & 0xFF;
-        g = (rgba >> 16) & 0xFF;
-        b = (rgba >> 8) & 0xFF;
-        a = rgba & 0xFF;
-        color = { static_cast<uint8_t>(r), static_cast<uint8_t>(g), static_cast<uint8_t>(b), static_cast<uint8_t>(a) };
+        bool ok;
+        const uint rgba = digits.toUInt(&ok, 16);
+        if (ok) {
+            color.r = (rgba >> 24) & 0xFF;
+            color.g = (rgba >> 16) & 0xFF;
+            color.b = (rgba >> 8) & 0xFF;
+            color.a = rgba & 0xFF;
+        }
     }
-
     return color;
 }
 
-OverlayIcon OverlayRender::loadIcon(const std::string& path)
+OverlayIcon OverlayRender::loadIcon(const QString& path)
 {
     return  loadImageFFmpeg(path);
 }
 
-void OverlayRender::drawIcon(AVFrame* frame, const int x, const int y, const OverlayIcon& icon) {
+void OverlayRender::drawIcon(const AVFrame* frame, const int x, const int y, const OverlayIcon& icon) {
     for (int j=0; j<icon.height; ++j) {
         for (int i=0; i<icon.width; ++i) {
             const int dstX = x + i;
@@ -217,24 +207,23 @@ void OverlayRender::drawIcon(AVFrame* frame, const int x, const int y, const Ove
     }
 }
 
-void OverlayRender::drawText(AVFrame* frame, int x, int y,
-                             const std::string& text, RGBA color,
-                             FT_Face face, int fontSize) {
+void OverlayRender::drawText(const AVFrame* frame, const int x, const int y, const std::string& text, const RGBA color,  FT_Face face, const int fontSize)
+{
     FT_Set_Pixel_Sizes(face, 0, fontSize);
 
     int penX = x;
-    int penY = y;
+    const int penY = y;
 
-    for (char c : text) {
+    for (const char c : text) {
         if (FT_Load_Char(face, c, FT_LOAD_RENDER)) continue;
 
-        FT_GlyphSlot g = face->glyph;
+        const FT_GlyphSlot g = face->glyph;
         for (int row=0; row<g->bitmap.rows; ++row) {
             for (int col=0; col<g->bitmap.width; ++col) {
-                int dstX = penX + g->bitmap_left + col;
-                int dstY = penY - g->bitmap_top + row;
-                uint8_t alpha = g->bitmap.buffer[row*g->bitmap.pitch + col];
-                RGBA src = { color.r, color.g, color.b, alpha };
+                const int dstX = penX + g->bitmap_left + col;
+                const int dstY = penY - g->bitmap_top + row;
+                const uint8_t alpha = g->bitmap.buffer[row*g->bitmap.pitch + col];
+                const RGBA src = { color.r, color.g, color.b, alpha };
                 blendPixel(&frame->data[0][dstY*frame->linesize[0] + dstX*3],
                            src, src.a/255.0);
             }
@@ -242,11 +231,10 @@ void OverlayRender::drawText(AVFrame* frame, int x, int y,
         penX += g->advance.x >> 6;
     }
 }
-
-OverlayIcon OverlayRender::loadImageFFmpeg(const std::string& path) {
+OverlayIcon OverlayRender::loadImageFFmpeg(const QString& path) {
     OverlayIcon img{};
     AVFormatContext* fmtCtx = nullptr;
-    if (avformat_open_input(&fmtCtx, path.c_str(), nullptr, nullptr) < 0) {
+    if (avformat_open_input(&fmtCtx, path.toStdString().c_str(), nullptr, nullptr) < 0) {
         return img;
     }
     avformat_find_stream_info(fmtCtx, nullptr);
@@ -269,7 +257,7 @@ OverlayIcon OverlayRender::loadImageFFmpeg(const std::string& path) {
             avcodec_send_packet(codecCtx, pkt);
             if (avcodec_receive_frame(codecCtx, frame) == 0) {
                 // Convert to RGBA
-                swsCtx = sws_getContext(frame->width, frame->height, (AVPixelFormat)frame->format,
+                swsCtx = sws_getContext(frame->width, frame->height, static_cast<AVPixelFormat>(frame->format),
                                         frame->width, frame->height, AV_PIX_FMT_RGBA,
                                         SWS_BILINEAR, nullptr, nullptr, nullptr);
 
@@ -308,7 +296,6 @@ OverlayIcon OverlayRender::loadImageFFmpeg(const std::string& path) {
 
     return img;
 }
-
 void OverlayRender::initEncoder(const AVCodecContext* inCodecCtx)
 {
     // 1. Allocate output context
@@ -358,7 +345,6 @@ void OverlayRender::initEncoder(const AVCodecContext* inCodecCtx)
         throw std::runtime_error("Error writing header");
 
 }
-
 void OverlayRender::encodeCurrentFrame(const AVFrame* current_frame)
 {
     // Send frame to encoder
@@ -382,7 +368,6 @@ void OverlayRender::encodeCurrentFrame(const AVFrame* current_frame)
     }
     av_packet_free(&outPkt);
 }
-
 void OverlayRender::closeEncoder()
 {
     // Flush encoder
@@ -406,7 +391,6 @@ void OverlayRender::closeEncoder()
     avformat_free_context(outFmtCtx);
 
 }
-
 void OverlayRender::printProgressBar(const int64_t current, const int64_t total, const QElapsedTimer &timer) {
     const int64_t barWidth = 50;
 
@@ -452,16 +436,12 @@ void OverlayRender::printProgressBar(const int64_t current, const int64_t total,
     printf("%sFPS:%s %.2f", green, reset, fps);
     fflush(stdout);
 }
-
-void OverlayRender::rgbToYuv(uint8_t R, uint8_t G, uint8_t B,
-                             uint8_t& Y, uint8_t& U, uint8_t& V) {
+void OverlayRender::rgbToYuv(uint8_t R, uint8_t G, uint8_t B, uint8_t& Y, uint8_t& U, uint8_t& V) {
     Y = static_cast<uint8_t>(0.299 * R + 0.587 * G + 0.114 * B);
     U = static_cast<uint8_t>(-0.169 * R - 0.331 * G + 0.5 * B + 128);
     V = static_cast<uint8_t>(0.5 * R - 0.419 * G - 0.081 * B + 128);
 }
-
-void OverlayRender::parseHexColor(const std::string& hex,
-                                  uint8_t& R, uint8_t& G, uint8_t& B) {
+void OverlayRender::parseHexColor(const std::string& hex,  uint8_t& R, uint8_t& G, uint8_t& B) {
     if (hex.size() != 7 || hex[0] != '#')
         throw std::runtime_error("Invalid hex color format");
 
@@ -474,11 +454,9 @@ void OverlayRender::parseHexColor(const std::string& hex,
     G = (rgb >> 8) & 0xFF;
     B = rgb & 0xFF;
 }
-
-
-OverlayRender::OverlayRender(const QString& ouput_file, QString xmlLayoutTemplate, QObject* parent) : QObject(parent),
+OverlayRender::OverlayRender(QString  ouput_file, QString xmlLayoutTemplate, QObject* parent) : QObject(parent),
     xml_file_path(std::move(xmlLayoutTemplate)),
-    style(RectStyle::FillAndBorder), output_file_(ouput_file)
+    style(RectStyle::FillAndBorder), output_file_(std::move(ouput_file))
 {
     if (FT_Init_FreeType(&ftLibrary)) {
         throw std::runtime_error("Could not init FreeType library");
@@ -490,7 +468,7 @@ OverlayRender::OverlayRender(const QString& ouput_file, QString xmlLayoutTemplat
 
 }
 
-
+/*
 void OverlayRender::render(const QMap<double, TelemetryFrame> & telemetry_timeline)
 {
 
@@ -545,6 +523,30 @@ void OverlayRender::render(const QMap<double, TelemetryFrame> & telemetry_timeli
     closeEncoder();
 
 }
+*/
+
+void OverlayRender::render(const QString& outputFile, const VideoOverlay& video_overlay) const
+{
+    MediaContainer container{};
+    GpmfParserWrapper* parser_ = &GpmfParserWrapper::getInstance();
+    const auto in_format_context = parser_->getFormatContext();
+    container.setInputContext(in_format_context);
+    container.initOutput(RenderMode::Preview, VideoCodec::H265, outputFile);
+    container.pipeline_ = container.createWidgetOverlay(widgets);
+    AVPacket* pkt = av_packet_alloc();
+    int64_t frameIndex = 0;
+    const int64_t totalFrames = container.videoInStream()->nb_frames; // or duration * fps
+    QElapsedTimer timer;
+    timer.start();
+
+    while (av_read_frame(container.inputCtx(), pkt) >= 0) {
+        container.handlePacket(pkt, frameIndex);
+        printProgressBar(frameIndex, totalFrames, timer);
+    }
+    av_packet_free(&pkt);
+    container.finalize();
+
+}
 
 int OverlayRender::renderPreviewTest(const RenderMode render_mode, const VideoCodec video_codec, const QString& inputFile, const QString& outputFile)
 {
@@ -555,6 +557,7 @@ int OverlayRender::renderPreviewTest(const RenderMode render_mode, const VideoCo
     }
 
     container.initOutput(render_mode, video_codec, outputFile);
+    container.pipeline_ = container.createSampleOverlay();
 
     AVPacket* pkt = av_packet_alloc();
     int64_t frameIndex = 0;
@@ -602,10 +605,7 @@ int OverlayRender::runOverlayFinalTest(VideoCodec video_codec, const std::string
 
     return 0;
 }
-
-
-int OverlayRender::runOverlayTestH264(const std::string& inputFile,
-                                      const std::string& outputFile)
+int OverlayRender::runOverlayTestH264(const std::string& inputFile,   const std::string& outputFile)
 {
     AVFormatContext* inFmtCtx = nullptr;
     if (avformat_open_input(&inFmtCtx, inputFile.c_str(), nullptr, nullptr) < 0)
@@ -759,8 +759,6 @@ int OverlayRender::runOverlayTestH264(const std::string& inputFile,
 
     return 0;
 }
-
-// Dummy overlay for testing
 void OverlayRender::overlayPlacement(const AVFrame* frame) {
     // Paint a red square in the top-left corner
     for (int y = 0; y < 50; ++y) {
@@ -769,11 +767,7 @@ void OverlayRender::overlayPlacement(const AVFrame* frame) {
         }
     }
 }
-void OverlayRender::drawSolidSquare(AVFrame* frame,
-                                    const std::string& hexColor,
-                                    int squareSize,
-                                    int posX,
-                                    int posY) {
+void OverlayRender::drawSolidSquare(AVFrame* frame,  const std::string& hexColor,  int squareSize,  int posX,   int posY) {
     uint8_t R, G, B;
     parseHexColor(hexColor, R, G, B);
 

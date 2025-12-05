@@ -1,8 +1,14 @@
 #include "FrameScaler.h"
 #include <stdexcept>
-
-
 #include "CodecInit.h"
+
+extern "C" {
+#include <libavutil/pixdesc.h>
+#include <libswscale/swscale.h>
+#include <libavutil/opt.h>   // <-- needed for av_opt_set_int
+
+
+    }
 
 FrameScaler::FrameScaler(int srcW, int srcH, AVPixelFormat srcFmt,
                          int dstW, int dstH, AVPixelFormat dstFmt)
