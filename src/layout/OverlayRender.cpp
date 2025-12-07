@@ -14,6 +14,7 @@
 
 
 #include "media_container/MediaContainer.h"
+#include "media_container/TelemetrySynchronizer.h"
 
 #include  FT_FREETYPE_H
 
@@ -525,8 +526,9 @@ void OverlayRender::render(const QMap<double, TelemetryFrame> & telemetry_timeli
 }
 */
 
-void OverlayRender::render(const QString& outputFile, const VideoOverlay& video_overlay) const
+void OverlayRender::render(const QString& outputFile, const QMap<double, TelemetryFrame>& timeline) const
 {
+
     MediaContainer container{};
     GpmfParserWrapper* parser_ = &GpmfParserWrapper::getInstance();
     const auto in_format_context = parser_->getFormatContext();
@@ -535,7 +537,10 @@ void OverlayRender::render(const QString& outputFile, const VideoOverlay& video_
     container.pipeline_ = container.createWidgetOverlay(widgets);
     AVPacket* pkt = av_packet_alloc();
     int64_t frameIndex = 0;
+    container.telemetry_sync_ = new TelemetrySynchronizer(timeline, container.videoInStream(),   &frameIndex, TelemetrySynchronizer::SyncPTS);
+
     const int64_t totalFrames = container.videoInStream()->nb_frames; // or duration * fps
+
     QElapsedTimer timer;
     timer.start();
 

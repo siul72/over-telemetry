@@ -20,8 +20,10 @@ struct OverlayElement
     QString iconPath;      // original file path (for FFmpeg filtergraph "movie=")
     QPoint iconPos;          // position inside rect
     QString valueText;       // dummy or telemetry value
+    quint64 valueFontSize;
     QPoint valuePos;         // position of value
     QString unitText;        // units string
+    quint64 unitFontSize;
     QPoint unitPos;          // position of units
     QString bgColor;         // background color (hex string)
     uint64_t shadow {0};          // text shadow flag

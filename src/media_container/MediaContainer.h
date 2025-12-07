@@ -14,6 +14,7 @@
 #include "CodecInit.h"
 #include "FrameDecimator.h"
 #include "FrameScaler.h"
+#include "TelemetrySynchronizer.h"
 #include "../overlay/OverlayWidget.h"
 #include "overlay/OverlayPipeline.h"
 #include "overlay/VideoOverlay.h"
@@ -53,6 +54,7 @@ public:
         inFmtCtx_ = in_format_context;
     };
     OverlayPipeline* pipeline_;
+    TelemetrySynchronizer* telemetry_sync_ = nullptr;
     //getters
     [[nodiscard]] AVFormatContext* inputCtx() const { return inFmtCtx_; }
     [[nodiscard]] AVFormatContext* outputCtx() const { return outFmtCtx_; }
@@ -85,6 +87,7 @@ private:
     int64_t audioNextDts_ = 0;
     FrameScaler* scaler = nullptr;
     FrameDecimator* frame_decimator_ = nullptr;
+
 
     static int findPreviewStream(const AVFormatContext* av_format_context);
     void setupVideo(RenderMode render_mode, VideoCodec video_codec);

@@ -15,7 +15,7 @@ extern "C" {
 }
 
 
-MediaContainer::MediaContainer(QObject *parent) : QObject(parent)
+MediaContainer::MediaContainer(QObject *parent) : QObject(parent), pipeline_(nullptr)
 {
 }
 
@@ -213,6 +213,8 @@ void MediaContainer::handleVideo(AVPacket* pkt, const int64_t& frame_index) cons
         // --- SCALE FIRST ---
         AVFrame* scaled = scaler ? scaler->scale(in_frame) : av_frame_clone(in_frame);
         //av_frame_unref(in_frame);
+        //--- Update metadata
+        telemetry_sync_->updateFrameMetadata(scaled);
         // --- OVERLAY ---
         pipeline_->pushFrame(scaled);
         AVFrame* out_frame = pipeline_->pullFrame();

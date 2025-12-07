@@ -37,6 +37,7 @@ QString OverlayPipeline::buildIconFilter(const OverlayElement& el, const QString
 {
     // --- Icon overlay ---
     QString icon_filter = "";
+/*
     if (!el.iconPath.isEmpty())
     {
         const QString ffmpegPath = LayoutHelps::resolveResourcePath(el.iconPath);
@@ -44,35 +45,31 @@ QString OverlayPipeline::buildIconFilter(const OverlayElement& el, const QString
     } else {
         // If no icon, just pass through
         icon_filter += QString("[%1_box]null[%1_icon];").arg(outLabel);
-    }
-    /*// --- Icon overlay ---
+    }*/
+
+    // --- Icon overlay ---
     if (!el.iconPath.isEmpty()) {
         const QString ffmpegPath = LayoutHelps::resolveResourcePath(el.iconPath);
 
-        // Compute target box size relative to your rectangle
-        const int iconBoxH = static_cast<int>(el.rect.height() * 0.8);   // 80% of rect height
-        const int iconBoxW = static_cast<int>(el.rect.width() * 0.25);   // or any proportion you want
-
-        // Build filter string: movie → format → scale → setsar → overlay
-        desc += QString("movie=%1,format=rgba,scale=%2:%3:force_original_aspect_ratio=decrease,setsar=1[icon_%4];"
-                        "[%4_box][icon_%4]overlay=x=%5:y=%6[%4_icon];")
-                    .arg(ffmpegPath)       // %1: icon path
-                    .arg(iconBoxW)         // %2: target width
-                    .arg(iconBoxH)         // %3: target height
-                    .arg(outLabel)         // %4: label
-                    .arg(el.iconPos.x())   // %5: overlay x
-                    .arg(el.iconPos.y());  // %6: overlay y
+        int iconBoxH = static_cast<int>(el.rect.height() * 0.9);
+        // Width auto-calculated to preserve aspect ratio
+        // (-2 tells FFmpeg to keep aspect ratio and round to even)
+        icon_filter  += QString("movie=%1,scale=-2:%2:force_original_aspect_ratio=decrease,setsar=1[icon_%3];"
+                        "[%3_box][icon_%3]overlay=x=%4:y=%5[%3_icon];")
+                    .arg(ffmpegPath)
+                    .arg(iconBoxH)
+                    .arg(outLabel)
+                    .arg(el.iconPos.x())
+                    .arg(el.iconPos.y());
     } else {
-        // If no icon, just pass through
-        desc += QString("[%1_box]null[%1_icon];").arg(outLabel);
-    }*/
+        icon_filter  += QString("[%1_box]null[%1_icon];").arg(outLabel);
+    }
+
 
     return icon_filter;
 }
 
-QString OverlayPipeline::makeFilterForElement(const OverlayElement& el,
-                                              const QString& inLabel,
-                                              const QString& outLabel)
+QString OverlayPipeline::makeFilterForElement(const OverlayElement& el, const QString& inLabel,  const QString& outLabel)
 {
     // --- Rectangle background ---
     const auto color = el.bgColor.isEmpty() ? "0x000000AA" : el.bgColor;
@@ -89,16 +86,24 @@ QString OverlayPipeline::makeFilterForElement(const OverlayElement& el,
     desc += buildIconFilter(el, outLabel);
 
     // --- Value text ---
-    desc += QString("[%1_icon]drawtext=text='%2':x=%3:y=%4:fontcolor=white:fontsize=24[%1_val];")
+    /*
+    desc += QString("[%1_icon]drawtext=text='%2':x=%3:y=%4:fontcolor=white:fontsize=%5[%1_val];")
                 .arg(outLabel, el.valueText)
                 .arg(el.valuePos.x())
-                .arg(el.valuePos.y());
+                .arg(el.valuePos.y())
+                .arg(el.valueFontSize);*/
+    // --- Value text (from metadata) ---
+    desc += QString("[%1_icon]drawtext=text='%%{metadata:speed}':x=%2:y=%3:fontcolor=white:fontsize=%4[%1_val];")
+                .arg(outLabel)
+                .arg(el.valuePos.x())
+                .arg(el.valuePos.y())
+                .arg(el.valueFontSize);
 
     // --- Units text ---
-    desc += QString("[%1_val]drawtext=text='%2':x=%3:y=%4:fontcolor=yellow:fontsize=20[%1];")
+    desc += QString("[%1_val]drawtext=text='%2':x=%3:y=%4:fontcolor=yellow:fontsize=%5[%1];")
                 .arg(outLabel, el.unitText)
                 .arg(el.unitPos.x())
-                .arg(el.unitPos.y());
+                .arg(el.unitPos.y()).arg(el.unitFontSize);
 
     return desc;
 }
@@ -189,7 +194,6 @@ void OverlayPipeline::buildWidgetGraph()
 
 }
 
-
 void OverlayPipeline::buildTextGraph() {
     const AVFilter* bufferSrc = avfilter_get_by_name("buffer");
     const AVFilter* bufferSink = avfilter_get_by_name("buffersink");
@@ -260,7 +264,6 @@ void OverlayPipeline::buildTextGraph() {
     avfilter_inout_free(&outputs);
 }
 
-
 void OverlayPipeline::pushFrame(AVFrame* frame) const
 {
     if (mainSrcCtx_ == nullptr)
@@ -290,27 +293,38 @@ void OverlayPipeline::addWidget(const OverlayWidget& widget, const int x_pos, co
     // Create the bounding rectangle
     const QRect rect(x_pos, y_pos, width, height);
 
-    const quint64 iconX = rect.x() + widget.padding;
-    const quint64 iconY = rect.y() + (rect.height() - widget.icon.height) / 2;
-
+    // Scale icon height relative to rect
+    const quint64 iconH = static_cast<int>(rect.height() * 1);   // 80% of rect height
+    const quint64 iconX = rect.x() + widget.margin;
+    const quint64 iconY = rect.y() + (rect.height() - iconH) / 2;
+    const quint64 iconW = (rect.height() * 1);
     // --- Dummy value ---
     const auto valueText = QStringLiteral("00.00");
-    const quint64 valueX = iconX + widget.icon.width + widget.margin;
-    const quint64 valueY = rect.y() + rect.height() / 2;
 
-    const quint64 unitX = valueX + 80; // offset to the right of value
-    const quint64 unitY = valueY;
+    const quint64 availableW = rect.width() - iconW;
+    constexpr quint64 charCountValue = 2;
+    constexpr quint64 charCountUnit = 2;
+
+    const quint64 maxFontSize = availableW / (charCountValue + charCountUnit);
+
 
     // --- Compose full widget ---
     OverlayElement element;
     element.rect      = rect;
     element.icon      = widget.icon;
     element.iconPath = widget.iconPath;
-    element.valueText = valueText;
-    element.unitText  = widget.unit;
-    element.valuePos  = QPoint(static_cast<int>(valueX), static_cast<int>(valueY));
-    element.unitPos   = QPoint(static_cast<int>(unitX), static_cast<int>(unitY));
     element.iconPos   = QPoint(static_cast<int>(iconX), static_cast<int>(iconY));
+    element.valueText = valueText;
+    element.valueFontSize = 1 * maxFontSize;
+    quint64 valueX = iconX + iconW + widget.margin;
+    quint64 valueY = rect.y() + (rect.height() - element.valueFontSize) / 2;
+    element.valuePos  = QPoint(static_cast<int>(valueX), static_cast<int>(valueY));
+    element.unitText  = widget.unit;
+    element.unitFontSize = static_cast<quint64>(0.8 * static_cast<double>(maxFontSize));
+    const quint64 valueW = 4 * element.valueFontSize;
+    valueX = valueX + valueW + widget.margin;
+    valueY = rect.y() + (rect.height() - element.valueFontSize) / 2;
+    element.unitPos   = QPoint(static_cast<int>(valueX), static_cast<int>(valueY));
     element.bgColor   = LayoutHelps::normalizeColor(widget.backgroundColor);
     element.shadow    = widget.textShadow;
 

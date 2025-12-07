@@ -7,6 +7,8 @@
 
 #include <QtCore>
 
+#include "media_container/TelemetrySynchronizer.h"
+
 extern "C" {
 #include <libavformat/avformat.h>
 #include <libavcodec/avcodec.h>
@@ -46,6 +48,7 @@ class OverlayRender final : public QObject
     AVFormatContext* outFmtCtx{};
     AVCodecContext* outCodecCtx{};
     AVStream* outStream{};
+
     void initEncoder(const AVCodecContext* inCodecCtx);
     void encodeCurrentFrame(const AVFrame* current_frame);
     void closeEncoder();
@@ -57,7 +60,7 @@ class OverlayRender final : public QObject
 
 public:
     explicit OverlayRender(QString  output_file, QString  xmlLayoutTemplate, QObject* parent = nullptr);
-    void render(const QString& outputFile, const VideoOverlay& video_overlay) const;
+    void render(const QString& outputFile, const QMap<double, TelemetryFrame>& timeline) const;
     static int renderPreviewTest(RenderMode render_mode, VideoCodec video_codec, const QString& inputFile, const QString& outputFile);
     static int runOverlayFinalTest(VideoCodec video_codec, const std::string& inputFile, const std::string& outputFile);
     static int runOverlayTestH264(const std::string& inputFile, const std::string& outputFile);

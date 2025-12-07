@@ -101,7 +101,7 @@ int main(int argc, char *argv[]) {
                 OverlayRender overlay_render(output_file, nullptr, &app);
                 VideoOverlay video_overlay(input_file, &app);
                 video_overlay.buildTimeline();
-                overlay_render.render(output_file, video_overlay);
+                overlay_render.render(output_file, video_overlay.timeline());
             } else {
                 qCritical("Unsupported output format: %s", qPrintable(output_extension));
                 return 1;
