@@ -15,8 +15,8 @@ enum class WidgetType : uint8_t {
     Icon,        // static or cached icon
     Text,        // telemetry value as text
     Coordinates, // tuple values like lat/lon
-    Altitude,    // numeric telemetry
-    Speed,       // numeric telemetry
+    elevation,    // numeric telemetry
+    speed3D,       // numeric telemetry
     HeartRate,   // numeric telemetry
     Cadence,     // numeric telemetry
     Unknown      // fallback

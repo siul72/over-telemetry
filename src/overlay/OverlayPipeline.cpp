@@ -9,7 +9,6 @@ extern "C" {
 #include <libavutil/pixdesc.h>
 }
 
-
 OverlayPipeline::OverlayPipeline(int width, int height, AVRational timeBase, int pixFmt)
     : graph_(avfilter_graph_alloc()),
       mainSrcCtx_(nullptr),
@@ -81,29 +80,24 @@ QString OverlayPipeline::makeFilterForElement(const OverlayElement& el, const QS
                    .arg(el.rect.height())
                    .arg(color, outLabel);
 
-
     // --- Icon overlay ---
     desc += buildIconFilter(el, outLabel);
 
-    // --- Value text ---
-    /*
-    desc += QString("[%1_icon]drawtext=text='%2':x=%3:y=%4:fontcolor=white:fontsize=%5[%1_val];")
-                .arg(outLabel, el.valueText)
-                .arg(el.valuePos.x())
-                .arg(el.valuePos.y())
-                .arg(el.valueFontSize);*/
     // --- Value text (from metadata) ---
-    desc += QString("[%1_icon]drawtext=text='%%{metadata:speed}':x=%2:y=%3:fontcolor=white:fontsize=%4[%1_val];")
+    desc += QString("[%1_icon]drawtext=text='%{metadata\\:%2}':x=%3:y=%4:"
+        "fontcolor=white:fontsize=%5:fontfile=%6[%1_val];")
                 .arg(outLabel)
+                .arg(TelemetryKeyHelper::toString(el.key))   // dynamic metadata key
                 .arg(el.valuePos.x())
                 .arg(el.valuePos.y())
-                .arg(el.valueFontSize);
+                .arg(el.valueFontSize).arg(el.fontPath);
 
     // --- Units text ---
-    desc += QString("[%1_val]drawtext=text='%2':x=%3:y=%4:fontcolor=yellow:fontsize=%5[%1];")
+    desc += QString("[%1_val]drawtext=text='%2':x=%3:y=%4"
+        ":fontcolor=yellow:fontsize=%5:fontfile=%6[%1];")
                 .arg(outLabel, el.unitText)
                 .arg(el.unitPos.x())
-                .arg(el.unitPos.y()).arg(el.unitFontSize);
+                .arg(el.unitPos.y()).arg(el.unitFontSize).arg(el.fontPath);
 
     return desc;
 }
@@ -287,6 +281,27 @@ AVFrame* OverlayPipeline::pullFrame() const
     return nullptr;
 }
 
+inline TelemetryKeyHelper::TelemetryKey mapWidgetTypeToKey(const WidgetType type) {
+    using TK = TelemetryKeyHelper::TelemetryKey;
+    switch (type) {
+    case WidgetType::Coordinates: return TK::Coordinates;
+    case WidgetType::elevation:   return TK::Altitude;
+    case WidgetType::speed3D:     return TK::Speed3D;
+    case WidgetType::HeartRate:   return TK::HeartRate;
+    case WidgetType::Cadence:     return TK::Cadence;
+    case WidgetType::Grade:       return TK::Slope;
+    case WidgetType::Distance:    return TK::Unknown;   // you may add Distance later
+    case WidgetType::AvgSpeed:    return TK::Speed2D;   // or Speed3D depending on semantics
+    case WidgetType::MaxSpeed:    return TK::Speed3D;
+    case WidgetType::Temperature: return TK::Unknown;   // add if telemetry provides it
+    case WidgetType::Time:        return TK::Unknown;   // handled as overlay text, not telemetry
+    case WidgetType::Date:        return TK::Unknown;
+    case WidgetType::Duration:    return TK::Unknown;
+    case WidgetType::Gpx:         return TK::Unknown;
+    default:                      return TK::Unknown;
+    }
+}
+
 void OverlayPipeline::addWidget(const OverlayWidget& widget, const int x_pos, const int y_pos,
     const int width, const int height)
 {
@@ -302,7 +317,7 @@ void OverlayPipeline::addWidget(const OverlayWidget& widget, const int x_pos, co
     const auto valueText = QStringLiteral("00.00");
 
     const quint64 availableW = rect.width() - iconW;
-    constexpr quint64 charCountValue = 2;
+    constexpr quint64 charCountValue = 4;
     constexpr quint64 charCountUnit = 2;
 
     const quint64 maxFontSize = availableW / (charCountValue + charCountUnit);
@@ -310,20 +325,22 @@ void OverlayPipeline::addWidget(const OverlayWidget& widget, const int x_pos, co
 
     // --- Compose full widget ---
     OverlayElement element;
+    element.key = mapWidgetTypeToKey(widget.type);
     element.rect      = rect;
     element.icon      = widget.icon;
     element.iconPath = widget.iconPath;
     element.iconPos   = QPoint(static_cast<int>(iconX), static_cast<int>(iconY));
     element.valueText = valueText;
     element.valueFontSize = 1 * maxFontSize;
-    quint64 valueX = iconX + iconW + widget.margin;
+    element.fontPath = "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf";
+    quint64 valueX = iconX + iconW;
     quint64 valueY = rect.y() + (rect.height() - element.valueFontSize) / 2;
     element.valuePos  = QPoint(static_cast<int>(valueX), static_cast<int>(valueY));
     element.unitText  = widget.unit;
     element.unitFontSize = static_cast<quint64>(0.8 * static_cast<double>(maxFontSize));
     const quint64 valueW = 4 * element.valueFontSize;
-    valueX = valueX + valueW + widget.margin;
-    valueY = rect.y() + (rect.height() - element.valueFontSize) / 2;
+    valueX = valueX + valueW;
+    valueY = rect.y() + (rect.height() - element.unitFontSize) / 2;
     element.unitPos   = QPoint(static_cast<int>(valueX), static_cast<int>(valueY));
     element.bgColor   = LayoutHelps::normalizeColor(widget.backgroundColor);
     element.shadow    = widget.textShadow;

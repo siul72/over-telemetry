@@ -215,6 +215,11 @@ void MediaContainer::handleVideo(AVPacket* pkt, const int64_t& frame_index) cons
         //av_frame_unref(in_frame);
         //--- Update metadata
         telemetry_sync_->updateFrameMetadata(scaled);
+        const AVDictionaryEntry* tag = nullptr;
+        while ((tag = av_dict_get(scaled->metadata, "", tag, AV_DICT_IGNORE_SUFFIX))) {
+            qDebug() << "Frame metadata:" << tag->key << "=" << tag->value;
+        }
+
         // --- OVERLAY ---
         pipeline_->pushFrame(scaled);
         AVFrame* out_frame = pipeline_->pullFrame();
@@ -263,10 +268,10 @@ OverlayPipeline* MediaContainer::createSampleOverlay() const
     // Send packet to decoder
     const auto pipeline= new OverlayPipeline(outCodecCtx_->coded_width, outCodecCtx_->coded_height,
         videoInStream_->time_base, outCodecCtx_->pix_fmt);
-    // Register text widgets once
+    // Register text widgets_ once
 
-    pipeline->addText({LayoutHelps::escapeForDrawtext("Speed   :  123  km/h"), 1, 1, 12, "white", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"});
-    pipeline->addText({LayoutHelps::escapeForDrawtext("Altitude:  1200 m ASL"), 1, 14, 12, "red", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"});
+    pipeline->addText({LayoutHelps::escapeForDrawtext("speed3D   :  123  km/h"), 1, 1, 12, "white", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"});
+    pipeline->addText({LayoutHelps::escapeForDrawtext("elevation:  1200 m ASL"), 1, 14, 12, "red", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"});
     // Build the filter graph
     //pipeline.buildWidgetGraph();
     pipeline->buildTextGraph();
@@ -285,6 +290,7 @@ OverlayPipeline* MediaContainer::createWidgetOverlay(const QList<OverlayWidget>&
     uint64_t lastBottomX = 0;
     uint64_t lastLeftY   = 0;
     uint64_t lastRightY  = 0;
+    uint64_t constY    = 0;
 
     for (const OverlayWidget& widget : widgets)
     {
@@ -298,11 +304,13 @@ OverlayPipeline* MediaContainer::createWidgetOverlay(const QList<OverlayWidget>&
         uint64_t x, y;
 
         if (widget.position == "top") {
-            y = static_cast<int>(std::ceil(widget.relY * H));
+
             if (widget.order == 1) {
                 x = static_cast<int>(std::ceil(widget.relX * W));
+                constY = y = static_cast<int>(std::ceil(widget.relY * H));
             } else {
                 x = lastTopX + widget.margin;
+                y = constY;
             }
             lastTopX = x + w + widget.padding;
         }
@@ -353,9 +361,9 @@ void MediaContainer::handleVideo(AVPacket* pkt, const int64_t& frame_index) cons
     // Send packet to decoder
     OverlayPipeline pipeline(outCodecCtx_->coded_width, outCodecCtx_->coded_height,
         videoInStream_->time_base, inCodecCtx_->pix_fmt);
-    // Register text widgets once
-    pipeline.addText({"Speed  123 km/h", 50, 100, 50, "white", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"});
-    pipeline.addText({"Altitude 456 m", 50, 200, 50, "yellow", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"});
+    // Register text widgets_ once
+    pipeline.addText({"speed3D  123 km/h", 50, 100, 50, "white", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"});
+    pipeline.addText({"elevation 456 m", 50, 200, 50, "yellow", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"});
     // Build the filter graph
     pipeline.buildWidgetGraph();
 

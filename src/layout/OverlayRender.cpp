@@ -21,8 +21,8 @@
 WidgetType OverlayRender::parseWidgetType(const QString& typeStr) {
     if (typeStr == "position")   return WidgetType::Coordinates;
     if (typeStr == "grade")      return WidgetType::Grade;
-    if (typeStr == "speed")      return WidgetType::Speed;
-    if (typeStr == "elevation")  return WidgetType::Altitude;
+    if (typeStr == "speed")      return WidgetType::speed3D;
+    if (typeStr == "elevation")  return WidgetType::elevation;
     if (typeStr == "time")       return WidgetType::Time;
     if (typeStr == "date")       return WidgetType::Date;
     if (typeStr == "duration")   return WidgetType::Duration;
@@ -78,12 +78,12 @@ void OverlayRender::parseLayout() {
         ow.textShadow = w.elementsByTagName("text-shadow").at(0).toElement().text().toInt();
         ow.backgroundColor = w.elementsByTagName("background-color").at(0).toElement().text();
         ow.icon = loadIcon(ow.iconPath);
-        widgets.push_back(ow);
+        widgets_.push_back(ow);
     }
 }
 void OverlayRender::overlayPlacement(AVFrame* currentFrame, const TelemetryFrame* telemetry_frame)
 {
-    for (const OverlayWidget& ow : widgets)
+    for (const OverlayWidget& ow : widgets_)
     {
         if (!ow.visible) continue;
         // Compute placement rectangle
@@ -104,8 +104,8 @@ void OverlayRender::overlayPlacement(AVFrame* currentFrame, const TelemetryFrame
         // Map widget type → telemetry key
         TelemetryKeyHelper::TelemetryKey key;
         switch (ow.type) {
-        case WidgetType::Speed:       key = TelemetryKey::Speed3D; break;
-        case WidgetType::Altitude:    key = TelemetryKey::Altitude; break;
+        case WidgetType::speed3D:       key = TelemetryKey::Speed3D; break;
+        case WidgetType::elevation:    key = TelemetryKey::Altitude; break;
         case WidgetType::Coordinates: key = TelemetryKey::Coordinates; break;
         case WidgetType::Cadence:     key = TelemetryKey::Cadence; break;
         case WidgetType::HeartRate:   key = TelemetryKey::HeartRate; break;
@@ -462,6 +462,7 @@ OverlayRender::OverlayRender(QString  ouput_file, QString xmlLayoutTemplate, QOb
     if (FT_Init_FreeType(&ftLibrary)) {
         throw std::runtime_error("Could not init FreeType library");
     }
+
     if (FT_New_Face(ftLibrary, "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 0, &fontFace)) {
         throw std::runtime_error("Could not open font");
     }
@@ -534,7 +535,7 @@ void OverlayRender::render(const QString& outputFile, const QMap<double, Telemet
     const auto in_format_context = parser_->getFormatContext();
     container.setInputContext(in_format_context);
     container.initOutput(RenderMode::Preview, VideoCodec::H265, outputFile);
-    container.pipeline_ = container.createWidgetOverlay(widgets);
+    container.pipeline_ = container.createWidgetOverlay(widgets_);
     AVPacket* pkt = av_packet_alloc();
     int64_t frameIndex = 0;
     container.telemetry_sync_ = new TelemetrySynchronizer(timeline, container.videoInStream(),   &frameIndex, TelemetrySynchronizer::SyncPTS);

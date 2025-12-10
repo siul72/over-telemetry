@@ -7,22 +7,23 @@
         <icon>:/icons/speed.png</icon>
     </widget>
 
-    <widget type="grade" visible="false" x="0.05" y="0.1" width="0.2" height="0.1" position="left" order="1">
+    <widget type="grade" visible="false" x="0.05" y="0.1" width="0.2" height="0.1" position="top" order="1">
         <name>SLOPE</name>
         <margin>20</margin> <padding>5</padding> <text-shadow>3</text-shadow>
     </widget>
 
-    <widget type="speed" visible="true" x="0.05" y="0.1" width="0.2" height="0.1" position="left" order="2">
+    <widget type="speed" visible="true" x="0.01" y="0.01" width="0.2" height="0.1" position="top" order="1">
         <name>SPEED</name>
         <margin>0.01</margin> <padding>0.01</padding> <unit>Km/h</unit> <text-shadow>3</text-shadow>
         <background-color>#00000066</background-color>
         <icon>:/icons/speed.png</icon>
     </widget>
 
-    <widget type="elevation"  visible="false" x="0.05" y="0.05" width="0.2" height="0.1" position="left" order="3">
+    <widget type="elevation"  visible="true" x="0.01" y="0.01" width="0.2" height="0.1" position="top" order="2">
         <name>ALTITUDE</name>
-        <margin>20</margin> <padding>5</padding> <unit>m</unit>
-        <text-shadow>3</text-shadow>
+        <margin>0.01</margin> <padding>0.01</padding> <unit>m</unit> <text-shadow>3</text-shadow>
+        <background-color>#00000066</background-color>
+        <icon>:/icons/elevation.png</icon>
     </widget>
 
     <widget type="time" visible="false" x="0.05" y="0.05" width="0.2" height="0.1" position="left" order="4">

@@ -1,7 +1,7 @@
 <RCC>
     <qresource prefix="/">
         <file>icons/speed.png</file>
-
+        <file>icons/elevation.png</file>
         <!-- add more icons -->
     </qresource>
 </RCC>

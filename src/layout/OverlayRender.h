@@ -26,7 +26,7 @@ extern "C" {
 
 class OverlayRender final : public QObject
 {
-    QList<OverlayWidget> widgets;
+    QList<OverlayWidget> widgets_;
     QString xml_file_path;
     RectStyle style;
     static WidgetType parseWidgetType(const QString& typeStr);

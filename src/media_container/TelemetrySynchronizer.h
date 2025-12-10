@@ -21,6 +21,7 @@ public:
     TelemetrySynchronizer(const QMap<double, TelemetryFrame>& timeline,
                           AVStream* inStream,int64_t* frame_index,
                           Mode mode);
+    static QString variantToString(TelemetryKeyHelper::TelemetryKey key, const QVariant& v);
 
     // Update metadata for a frame, using either PTS or frameIndex
     void updateFrameMetadata(AVFrame* frame);
@@ -32,6 +33,7 @@ private:
     Mode mode_;
     double fps_;
     int64_t* frame_index = nullptr;
+    double offset_;
 };
 
 

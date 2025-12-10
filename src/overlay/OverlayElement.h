@@ -12,15 +12,18 @@
 #include <QRect>
 #include <QPoint>
 #include "OverlayCommon.h"   // your existing icon wrapper
+#include "enterprise/Common.h"
 
 struct OverlayElement
 {
+    TelemetryKeyHelper::TelemetryKey key;
     QRect rect;              // bounding rectangle
     OverlayIcon icon;        // loaded icon
     QString iconPath;      // original file path (for FFmpeg filtergraph "movie=")
     QPoint iconPos;          // position inside rect
     QString valueText;       // dummy or telemetry value
     quint64 valueFontSize;
+    QString fontPath;
     QPoint valuePos;         // position of value
     QString unitText;        // units string
     quint64 unitFontSize;
