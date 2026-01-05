@@ -69,7 +69,7 @@
         <text-shadow>3</text-shadow>
     </widget>
 
-    <track x="500" y="350" width="320" height="400" position="none" visible="false">
+    <track x="0.9" y="0.9" width="320" height="400" position="right-bottom" visible="true">
         <border>6</border> <border-color>#000000ff</border-color>
         <background-color>#00000066</background-color>
     </track>
@@ -79,8 +79,5 @@
         <border>6</border> <border-color>#000000ff</border-color>
     </map>
 
-    <map position="top-right" display="false" visible="false">
-        <source>1</source> <zoom>12</zoom> <factor>2.0</factor> <margin>20</margin>
-    </map>
 </layout>
 

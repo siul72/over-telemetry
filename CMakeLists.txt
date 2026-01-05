@@ -47,6 +47,8 @@ add_executable(OverTelemetry ${SRC_FILES}
         src/enterprise/QtUtils.h
         src/media_container/TelemetrySynchronizer.cpp
         src/media_container/TelemetrySynchronizer.h
+        src/layout/OverlayTrack.cpp
+        src/layout/OverlayTrack.h
 )
 
 target_include_directories(OverTelemetry PRIVATE

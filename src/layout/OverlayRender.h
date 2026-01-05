@@ -7,6 +7,7 @@
 
 #include <QtCore>
 
+#include "OverlayTrack.h"
 #include "media_container/TelemetrySynchronizer.h"
 
 extern "C" {
@@ -27,6 +28,7 @@ extern "C" {
 class OverlayRender final : public QObject
 {
     QList<OverlayWidget> widgets_;
+    QList<OverlayTrack> tracks_;
     QString xml_file_path;
     RectStyle style;
     static WidgetType parseWidgetType(const QString& typeStr);
@@ -36,9 +38,7 @@ class OverlayRender final : public QObject
     void blendPixel(uint8_t* dst, RGBA color, double alpha);
     void drawRectangle(AVFrame* frame, int x, int y, int w, int h, RGBA fillColor, RGBA borderColor,
                        int borderThickness);
-
     static RGBA parseColor(const QString& hex);
-
     void drawIcon(const AVFrame* frame, int x, int y, const OverlayIcon& icon);
     void drawText(const AVFrame* frame, int x, int y, const std::string& text, RGBA color, FT_Face face, int fontSize);
     static OverlayIcon loadImageFFmpeg(const QString& path);
@@ -52,9 +52,7 @@ class OverlayRender final : public QObject
     void initEncoder(const AVCodecContext* inCodecCtx);
     void encodeCurrentFrame(const AVFrame* current_frame);
     void closeEncoder();
-
-
-    static void printProgressBar(int64_t current, int64_t total, const QElapsedTimer& timer);
+     static void printProgressBar(int64_t current, int64_t total, const QElapsedTimer& timer);
     static void rgbToYuv(uint8_t R, uint8_t G, uint8_t B, uint8_t& Y, uint8_t& U, uint8_t& V);
     static void parseHexColor(const std::string& hex, uint8_t& R, uint8_t& G, uint8_t& B);
 

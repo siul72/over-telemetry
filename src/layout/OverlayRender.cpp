@@ -13,10 +13,25 @@
 #include  <ft2build.h>
 
 
+#include "OverlayTrack.h"
 #include "media_container/MediaContainer.h"
 #include "media_container/TelemetrySynchronizer.h"
 
 #include  FT_FREETYPE_H
+OverlayRender::OverlayRender(QString  ouput_file, QString xmlLayoutTemplate, QObject* parent) : QObject(parent),
+    xml_file_path(std::move(xmlLayoutTemplate)),
+    style(RectStyle::FillAndBorder), output_file_(std::move(ouput_file))
+{
+    if (FT_Init_FreeType(&ftLibrary)) {
+        throw std::runtime_error("Could not init FreeType library");
+    }
+
+    if (FT_New_Face(ftLibrary, "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 0, &fontFace)) {
+        throw std::runtime_error("Could not open font");
+    }
+    parseLayout();
+
+}
 
 WidgetType OverlayRender::parseWidgetType(const QString& typeStr) {
     if (typeStr == "position")   return WidgetType::Coordinates;
@@ -53,7 +68,7 @@ void OverlayRender::parseLayout() {
     }
     QDomDocument doc;
     doc.setContent(&file);
-    const QDomNodeList nodes = doc.elementsByTagName("widget");
+    QDomNodeList nodes = doc.elementsByTagName("widget");
     for (int i=0; i<nodes.count(); ++i) {
         QDomElement w = nodes.at(i).toElement();
         OverlayWidget ow;
@@ -62,7 +77,6 @@ void OverlayRender::parseLayout() {
         ow.relY = w.attribute("y").toFloat();
         ow.relWidth = w.attribute("width").toFloat();
         ow.relHeight = w.attribute("height").toFloat();
-
         ow.position = w.attribute("position");
         ow.order = w.attribute("order").toInt();
         ow.align = w.attribute("align");
@@ -80,7 +94,35 @@ void OverlayRender::parseLayout() {
         ow.icon = loadIcon(ow.iconPath);
         widgets_.push_back(ow);
     }
+
+    //find the track
+    nodes = doc.elementsByTagName("track");
+    for (int i=0; i<nodes.count(); ++i){
+        QDomElement elem = nodes.at(i).toElement();
+        OverlayTrack track{};
+        // Attributes
+        track.x       = elem.attribute("x").toDouble();
+        track.y       = elem.attribute("y").toDouble();
+        track.width   = elem.attribute("width").toInt();
+        track.height  = elem.attribute("height").toInt();
+        track.position= elem.attribute("position");
+        track.visible = (elem.attribute("visible") == "true");
+
+        // Child elements
+        if (QDomElement borderElem = elem.firstChildElement("border"); !borderElem.isNull())
+            track.border = borderElem.text().toInt();
+
+        if (QDomElement borderColorElem = elem.firstChildElement("border-color"); !borderColorElem.isNull())
+            track.borderColor = borderColorElem.text();
+
+        if (QDomElement bgColorElem = elem.firstChildElement("background-color"); !bgColorElem.isNull())
+            track.backgroundColor = bgColorElem.text();
+
+        tracks_.push_back(track);
+    }
+
 }
+
 void OverlayRender::overlayPlacement(AVFrame* currentFrame, const TelemetryFrame* telemetry_frame)
 {
     for (const OverlayWidget& ow : widgets_)
@@ -455,77 +497,7 @@ void OverlayRender::parseHexColor(const std::string& hex,  uint8_t& R, uint8_t& 
     G = (rgb >> 8) & 0xFF;
     B = rgb & 0xFF;
 }
-OverlayRender::OverlayRender(QString  ouput_file, QString xmlLayoutTemplate, QObject* parent) : QObject(parent),
-    xml_file_path(std::move(xmlLayoutTemplate)),
-    style(RectStyle::FillAndBorder), output_file_(std::move(ouput_file))
-{
-    if (FT_Init_FreeType(&ftLibrary)) {
-        throw std::runtime_error("Could not init FreeType library");
-    }
 
-    if (FT_New_Face(ftLibrary, "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 0, &fontFace)) {
-        throw std::runtime_error("Could not open font");
-    }
-    parseLayout();
-
-}
-
-/*
-void OverlayRender::render(const QMap<double, TelemetryFrame> & telemetry_timeline)
-{
-
-    GpmfParserWrapper* parser_ = &GpmfParserWrapper::getInstance();
-
-    const auto fmtCtx = parser_->getFormatContext();
-    const auto video_info = parser_->getVideoInfo();
-
-    //avformat_find_stream_info(fmtCtx, nullptr);
-
-    const AVCodec* codec = nullptr;
-    const int streamIndex = av_find_best_stream(fmtCtx, AVMEDIA_TYPE_VIDEO, -1, -1, &codec, 0);
-    AVCodecContext* codecCtx = avcodec_alloc_context3(codec);
-    avcodec_parameters_to_context(codecCtx, fmtCtx->streams[streamIndex]->codecpar);
-    avcodec_open2(codecCtx, codec, nullptr);
-    initEncoder(codecCtx);
-
-    AVPacket* pkt = av_packet_alloc();
-    AVFrame* frame = av_frame_alloc();
-
-    while (av_read_frame(fmtCtx, pkt) >= 0) {
-        if (pkt->stream_index == streamIndex) {
-            avcodec_send_packet(codecCtx, pkt);
-            while (avcodec_receive_frame(codecCtx, frame) == 0) {
-                // 🔹 Here you have the decoded video frame
-                AVFrame* currentFrame = frame;
-                // 🔹 Compute frame timestamp
-                //double frameTs = video_info.unix_start_time + (frameIndex / video_info.frameRate);
-                double frameTs = video_info.unix_start_time + (frame->pts * av_q2d(fmtCtx->streams[streamIndex]->time_base));
-
-                // 🔹 Find nearest telemetry sample
-                auto it = telemetry_timeline.lowerBound(frameTs);
-                const TelemetryFrame* telemetry = nullptr;
-                if (it == telemetry_timeline.begin()) {
-                    telemetry = &it.value();
-                } else if (it == telemetry_timeline.end()) {
-                    telemetry = &std::prev(it).value();
-                } else {
-                    auto prev = std::prev(it);
-                    telemetry = ((frameTs - prev.key()) <= (it.key() - frameTs)) ? &prev.value() : &it.value();
-                }
-                // Pass it into your overlay renderer
-                overlayPlacement(currentFrame, telemetry);
-
-                // Then encode/write/display it
-                encodeCurrentFrame(currentFrame);
-            }
-        }
-        av_packet_unref(pkt);
-    }
-
-    closeEncoder();
-
-}
-*/
 
 void OverlayRender::render(const QString& outputFile, const QMap<double, TelemetryFrame>& timeline) const
 {
@@ -539,9 +511,14 @@ void OverlayRender::render(const QString& outputFile, const QMap<double, Telemet
     AVPacket* pkt = av_packet_alloc();
     int64_t frameIndex = 0;
     container.telemetry_sync_ = new TelemetrySynchronizer(timeline, container.videoInStream(),   &frameIndex, TelemetrySynchronizer::SyncPTS);
-
     const int64_t totalFrames = container.videoInStream()->nb_frames; // or duration * fps
-
+    for (auto track: tracks_)
+    {
+        if (track.visible)
+        {
+            track.set_path(timeline);
+        }
+    }
     QElapsedTimer timer;
     timer.start();
 

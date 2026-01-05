@@ -97,7 +97,6 @@ int main(int argc, char *argv[]) {
 
                 QtUtils::checkQtResource();
 
-
                 OverlayRender overlay_render(output_file, nullptr, &app);
                 VideoOverlay video_overlay(input_file, &app);
                 video_overlay.buildTimeline();
